@@ -103,15 +103,30 @@ public class MeshClient implements MeshSerial.Listener {
      * The firmware gives up on a DM after its own 3 retransmissions (MAX_RETRANSMIT). When that
      * happens, or a DM was transmitted but never acknowledged, send it again after a pause.
      */
+    private final java.util.Map<Integer, Long> keySentTo = new java.util.concurrent.ConcurrentHashMap<>();
+
     private void considerRetry(ChatMessage m) {
         if (m.outgoing && !m.isBroadcast() && !m.noPki && m.status == ChatMessage.Status.FAILED
                 && m.statusDetail.startsWith("PKI_SEND_FAIL_PUBLIC_KEY")) { resendAfterContact(m); return; }
         if (!autoRetry || !m.outgoing || m.isBroadcast() || m.noRetry || m.attempt >= maxAttempts) return;
+        // 1.29.10: PKI_UNKNOWN_PUBKEY comes back from the other node: it got our DM but doesn't have OUR public key, so it
+        // can't decrypt it. Send it our node info (which carries our key) – at most every 10 minutes per node – and retry
+        // after a longer pause so the node info gets there first.
+        boolean noKeyThere = m.status == ChatMessage.Status.FAILED && m.statusDetail.startsWith("PKI_UNKNOWN_PUBKEY");
+        if (noKeyThere) {
+            long now = System.currentTimeMillis();
+            Long last = keySentTo.get(m.to);
+            if (last == null || now - last > 600_000L) {
+                keySentTo.put(m.to, now);
+                try { requestNodeInfo(m.to, false); state.emitLog(state.nodeName(m.to) + " doesn't have our public key – sent it our node info before retrying"); }
+                catch (IOException e) { state.emitLog("Couldn't send node info to " + state.nodeName(m.to) + ": " + e.getMessage()); }
+            }
+        }
         boolean failed = m.status == ChatMessage.Status.FAILED
-                && (m.statusDetail.startsWith("MAX_RETRANSMIT") || m.statusDetail.startsWith("NO_ROUTE") || m.statusDetail.startsWith("TIMEOUT"));
+                && (m.statusDetail.startsWith("MAX_RETRANSMIT") || m.statusDetail.startsWith("NO_ROUTE") || m.statusDetail.startsWith("TIMEOUT") || noKeyThere);
         boolean sentNoAck = m.status == ChatMessage.Status.TRANSMITTED;
         if (!failed && !sentNoAck) return;
-        int delay = failed ? retryDelaySec : retryDelaySec * 2;   // give an un-NAK'd packet longer
+        int delay = noKeyThere ? Math.max(90, retryDelaySec * 2) : failed ? retryDelaySec : retryDelaySec * 2;   // give an un-NAK'd packet longer
         final int attemptNow = m.attempt;
         retryTimer.schedule(() -> {
             // still not delivered, and this is still the latest attempt for that text/destination?

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.10 — 2026-11-28
+- **PKI_UNKNOWN_PUBKEY handled.** That error comes back from the other node: it received your DM but doesn't have
+  your public key, so it can't decrypt it, and every retry failed the same way. Mesh Console now sends that node your
+  node info (which carries your key) – at most once every 10 minutes per node – and retries after 90 seconds so the key
+  gets there first.
+- The fake test radio can play a node that lacks your key (`-Dfake.theylack=true`).
+
 ## 1.29.9 — 2026-11-27
 - **Scheduled weather broadcasts.** BBS tab: "Broadcast the weather report at 07:00, 17:00" (any number of times),
   sent to everyone on the primary channel – the same plain-words report as W, optionally followed by the next two NWS

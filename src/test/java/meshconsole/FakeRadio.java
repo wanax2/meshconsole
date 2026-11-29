@@ -11,6 +11,9 @@ import java.io.*; import java.net.*; import java.util.Arrays;
 public class FakeRadio {
     /** -Dfake.nokeys=true: refuse PKI direct messages with PKI_SEND_FAIL_PUBLIC_KEY, as a radio does when it no longer has the node's key. */
     static final boolean NO_KEYS = Boolean.getBoolean("fake.nokeys");
+    /** -Dfake.theylack=true: the far node answers DMs with PKI_UNKNOWN_PUBKEY until it has had our node info. */
+    static final boolean THEY_LACK_KEY = Boolean.getBoolean("fake.theylack");
+    static volatile boolean gotOurKey;
     /** -Dfake.contacts=true (with nokeys): an admin add_contact gives the radio the key, as real firmware does. */
     static final boolean CONTACTS_WORK = Boolean.getBoolean("fake.contacts");
     static final java.util.Set<Integer> contacts = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -64,7 +67,11 @@ public class FakeRadio {
                                         if (p.getDecoded().getPortnum() == PortNum.TRACEROUTE_APP) {
                                             RouteDiscovery rd = RouteDiscovery.newBuilder().addRoute(0x55555555).addSnrTowards(28).addSnrTowards(-12).addSnrBack(20).addSnrBack(30).addRouteBack(0x55555555).build();
                                             out.write(frame(FromRadio.newBuilder().setPacket(MeshPacket.newBuilder().setFrom(p.getTo()).setTo(me).setDecoded(Data.newBuilder().setPortnum(PortNum.TRACEROUTE_APP).setRequestId(p.getId()).setPayload(rd.toByteString()))).build()));
+                                        } else if (THEY_LACK_KEY && p.getDecoded().getPortnum() == PortNum.TEXT_MESSAGE_APP && !gotOurKey) {
+                                            Routing nk = Routing.newBuilder().setErrorReason(Routing.Error.PKI_UNKNOWN_PUBKEY).build();
+                                            out.write(frame(FromRadio.newBuilder().setPacket(MeshPacket.newBuilder().setFrom(p.getTo()).setTo(me).setDecoded(Data.newBuilder().setPortnum(PortNum.ROUTING_APP).setRequestId(p.getId()).setPayload(nk.toByteString()))).build()));
                                         } else {
+                                            if (p.getDecoded().getPortnum() == PortNum.NODEINFO_APP) gotOurKey = true;
                                             out.write(frame(FromRadio.newBuilder().setPacket(MeshPacket.newBuilder().setFrom(p.getTo()).setTo(me).setDecoded(Data.newBuilder().setPortnum(PortNum.ROUTING_APP).setRequestId(p.getId()).setPayload(ok.toByteString()))).build()));
                                         }
                                     }
