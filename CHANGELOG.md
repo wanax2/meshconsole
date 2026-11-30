@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.29.11 — 2026-11-30
+- **AlertDC on the BBS.** DC's emergency alerts (Everbridge's public page for AlertDC, the same alerts behind the
+  evb.gg links in AlertDC texts) are checked every 5 minutes. BBS tab: "AlertDC: DM subscribers (SUB ALERTDC)" and
+  "broadcast urgent ones, max N a day".
+  - Urgent – shelter in place, cold/heat alerts, outages, boil water, evacuations, and anything DC flags as priority or
+    life-safety – goes to everyone on the primary channel, up to the daily limit (4 by default).
+  - Everything else (traffic, lane closures, flyovers, event notices) goes only to people who send SUB ALERTDC; they get
+    the urgent ones too.
+  - MPD "Crime Alert" lookouts are never relayed. Weather alerts are left to the NWS broadcast when that's on.
+  - The first check after turning it on only notes what's already there, so it never floods the mesh with old alerts;
+    alerts more than 6 hours old or marked expired are skipped.
+
 ## 1.29.10 — 2026-11-28
 - **PKI_UNKNOWN_PUBKEY handled.** That error comes back from the other node: it received your DM but doesn't have
   your public key, so it can't decrypt it, and every retry failed the same way. Mesh Console now sends that node your

@@ -93,6 +93,7 @@ public class BbsEngine {
         community.tick(); community.metroTick();
         if (!store.scannerUrl.isBlank() && System.currentTimeMillis() - lastScanPoll > 120_000L) { lastScanPoll = System.currentTimeMillis(); final String u = store.scannerUrl; bg.submit(() -> scannerAlerts(u)); }
         if (store.nwsBroadcast && System.currentTimeMillis() - lastNwsCheck > 10 * 60_000L) { lastNwsCheck = System.currentTimeMillis(); checkNws(); }
+        if ((store.alertDcOn || store.alertDcBroadcast) && System.currentTimeMillis() - lastAlertDc > 5 * 60_000L) { lastAlertDc = System.currentTimeMillis(); bg.submit(this::checkAlertDc); }
         if (store.bulRotOn) bulletinTick(today, now);
         if (store.wxCastOn) wxCastTick(today, now);
         if (!store.advertOn) return;
@@ -626,7 +627,9 @@ public class BbsEngine {
                 if (arg.trim().toUpperCase(Locale.ROOT).startsWith("METRO")) return community.subMetro(from, arg.trim().length() > 5 ? arg.trim().substring(5) : "");
                 String what = arg.trim().toUpperCase();
                 if (what.equals("SCANNER")) what = "SCAN";
-                if (!what.equals("WX") && !what.equals("EVENTS") && !(what.equals("SCAN") && !store.scannerUrl.isBlank())) { Set<String> cur = store.subs.getOrDefault(from, Set.of()); return "SUB WX = daily weather at " + store.digestTime + ", SUB EVENTS = new events" + (store.scannerUrl.isBlank() ? "" : ", SUB SCAN = fire & crash alerts from the scanner") + (store.wmataKey.isBlank() ? "" : ", SUB METRO ORANGE (or any line) = DM when WMATA posts a disruption") + ". UNSUB to stop. You have: " + (cur.isEmpty() ? "none" : String.join(",", cur)); }
+                if (what.equals("ALERT") || what.equals("ALERTS") || what.equals("DC")) what = "ALERTDC";
+                if (what.equals("ALERTDC") && store.alertDcOn) { store.subs.computeIfAbsent(from, k -> new HashSet<>()).add(what); return "Subscribed to AlertDC: DC emergency, weather, traffic and closure alerts as DMs when DC sends them. UNSUB to stop."; }
+                if (!what.equals("WX") && !what.equals("EVENTS") && !(what.equals("SCAN") && !store.scannerUrl.isBlank())) { Set<String> cur = store.subs.getOrDefault(from, Set.of()); return "SUB WX = daily weather at " + store.digestTime + ", SUB EVENTS = new events" + (store.alertDcOn ? ", SUB ALERTDC = DC alerts" : "") + (store.scannerUrl.isBlank() ? "" : ", SUB SCAN = fire & crash alerts from the scanner") + (store.wmataKey.isBlank() ? "" : ", SUB METRO ORANGE (or any line) = DM when WMATA posts a disruption") + ". UNSUB to stop. You have: " + (cur.isEmpty() ? "none" : String.join(",", cur)); }
                 store.subs.computeIfAbsent(from, k -> new HashSet<>()).add(what);
                 if (what.equals("SCAN")) return "Subscribed to scanner alerts: new fires and crashes, at most one every 15 min. UNSUB to stop.";
                 return "Subscribed to " + what + ". Daily at " + store.digestTime + ". UNSUB to stop.";
@@ -1018,7 +1021,51 @@ public class BbsEngine {
         });
     }
 
-    private long lastDiscordPoll, lastNwsCheck;
+    private long lastDiscordPoll, lastNwsCheck, lastAlertDc;
+
+    /**
+     * 1.29.11: new AlertDC alerts (Everbridge public page), checked every 5 minutes. Urgent ones – shelter in place, cold or
+     * heat alerts, outages, boil-water, evacuations and anything DC marks priority or life-safety – are broadcast, at most
+     * alertDcMax a day; everything else (traffic, closures, flyovers…) is DMed to SUB ALERTDC subscribers, who also get the
+     * urgent ones. MPD "Crime Alert" lookouts are never relayed. Weather alerts are left to the NWS broadcast when that is on.
+     * The first check after the feature is turned on just notes what's there, so turning it on never floods the mesh.
+     */
+    private void checkAlertDc() {
+        List<AlertDc.Item> items;
+        try { items = AlertDc.latest(store.alertDcOrg); }
+        catch (Exception e) { log("AlertDC check failed: " + e.getMessage()); return; }
+        boolean prime = store.alertDcSeen.isEmpty();
+        long now = System.currentTimeMillis();
+        List<AlertDc.Item> fresh = new ArrayList<>();
+        for (int i = items.size() - 1; i >= 0; i--) {            // oldest first
+            AlertDc.Item a = items.get(i);
+            if (!store.alertDcSeen.add(a.id())) continue;
+            if (prime || a.expired() || now - a.sent() > 6 * 3_600_000L) continue;
+            fresh.add(a);
+        }
+        while (store.alertDcSeen.size() > 300) store.alertDcSeen.remove(store.alertDcSeen.iterator().next());
+        store.save();
+        if (prime) { log("AlertDC: watching (" + items.size() + " recent alerts noted, none sent)"); return; }
+        String today = java.time.LocalDate.now().toString();
+        int sentToday = store.alertDcDay.startsWith(today + "|") ? Integer.parseInt(store.alertDcDay.substring(today.length() + 1)) : 0;
+        for (AlertDc.Item a : fresh) {
+            AlertDc.Kind k = a.kind();
+            if (k == AlertDc.Kind.CRIME) { log("AlertDC: not relayed (crime lookout): " + a.title()); continue; }
+            String line = a.line();
+            boolean urgent = k == AlertDc.Kind.URGENT && !(store.nwsBroadcast && a.fromNws());
+            boolean cast = urgent && store.alertDcBroadcast && sentToday < store.alertDcMax;
+            if (cast) {
+                try { client.sendOnce(line, ChatMessage.BROADCAST, 0); sentToday++; store.alertDcDay = today + "|" + sentToday; store.save(); log("AlertDC broadcast: " + line); }
+                catch (IOException e) { log("AlertDC broadcast failed: " + e.getMessage()); }
+            }
+            if (!store.alertDcOn) continue;
+            int n = 0;
+            for (Map.Entry<Integer, Set<String>> e : new ArrayList<>(store.subs.entrySet()))
+                if (e.getValue().contains("ALERTDC")) { send(e.getKey(), line); n++; }
+            if (n > 0) log("AlertDC to " + n + " subscriber(s): " + line);
+            else if (!cast) log("AlertDC (no subscribers): " + line);
+        }
+    }
 
     /** Broadcasts each new NWS *warning* (not watches/advisories) for the board's location once, on the primary channel. */
     private void checkNws() {
