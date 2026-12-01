@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.29.13 — 2026-12-01
+- **Fixed long freezes of the window** (1½ to 9½ minutes in hang.log). Whenever the node list changed, the Messages
+  tab's "To:" dropdown was emptied and refilled one node at a time – about 1,300 of them – and its popup re-measured
+  every name after each one. It's now replaced in a single step, with fixed-size rows, so no name is measured at all.
+
 ## 1.29.12 — 2026-12-01
 - **Send my position** (Nodes tab button and right-click menu): sends your position to one node and asks for
   theirs back, like the official apps' "exchange position". The radio rounds it to the channel's position-precision

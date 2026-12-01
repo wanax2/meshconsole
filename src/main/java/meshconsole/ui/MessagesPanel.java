@@ -143,6 +143,9 @@ class MessagesPanel extends JPanel {
         JPanel line1 = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
         line1.add(new JLabel("To:"));
         dest.setPrototypeDisplayValue(new Dest(0, "A reasonably long node name here"));
+        // 1.29.13: every row in the popup is the same size, so it never measures each node name (slow with emoji names)
+        Object popup = dest.getAccessibleContext().getAccessibleChild(0);
+        if (popup instanceof javax.swing.plaf.basic.ComboPopup cp) { JList<?> l = cp.getList(); l.setFixedCellHeight(Math.max(18, dest.getFontMetrics(dest.getFont()).getHeight() + 4)); l.setFixedCellWidth(420); }
         line1.add(dest);
         destFilter.setToolTipText("Type part of a node name, short name or !id to narrow the list (nodes are listed alphabetically)");
         destFilter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
@@ -262,11 +265,11 @@ class MessagesPanel extends JPanel {
         boolean same = wanted.size() == dest.getItemCount();
         if (same) for (int i = 0; i < wanted.size(); i++) if (!wanted.get(i).equals(dest.getItemAt(i))) { same = false; break; }
         if (same) return;
-        dest.removeAllItems();
-        for (Dest d : wanted) {
-            dest.addItem(d);
-            if (d.num() == selNum) dest.setSelectedItem(d);
-        }
+        // 1.29.13: build the new list in one go. Removing and re-adding ~1,300 entries one at a time made the dropdown's
+        // popup re-measure every name after each one (minutes on a Pi: the freezes in hang.log).
+        DefaultComboBoxModel<Dest> model = new DefaultComboBoxModel<>(wanted.toArray(new Dest[0]));
+        for (Dest d : wanted) if (d.num() == selNum) { model.setSelectedItem(d); break; }
+        dest.setModel(model);
         // when filtering to a single node, pick it straight away
         if (fromFilter && wanted.size() == 2) dest.setSelectedIndex(1);
     }
