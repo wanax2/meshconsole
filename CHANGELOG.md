@@ -4,6 +4,10 @@
 - **Fixed long freezes of the window** (1½ to 9½ minutes in hang.log). Whenever the node list changed, the Messages
   tab's "To:" dropdown was emptied and refilled one node at a time – about 1,300 of them – and its popup re-measured
   every name after each one. It's now replaced in a single step, with fixed-size rows, so no name is measured at all.
+- **Fixed the window that moves but won't take clicks.** An unexpected error opened a modal message box with no parent
+  window; on the Pi's Wayland desktop it could open hidden behind the main window, and a hidden modal box blocks every
+  click while the window can still be dragged. The error box is now non-modal, kept on top of the main window, and only
+  one is shown at a time (later errors add to its count; all go to crash.log as before).
 
 ## 1.29.12 — 2026-12-01
 - **Send my position** (Nodes tab button and right-click menu): sends your position to one node and asks for

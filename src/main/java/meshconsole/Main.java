@@ -38,6 +38,30 @@ public class Main {
         t.start();
     }
 
+    private static javax.swing.JDialog errorDialog;
+    private static int errorsSince;
+
+    /**
+     * 1.29.13: an unexpected error used to open a modal message box with no parent window. On the Pi's Wayland desktop
+     * that box can open hidden behind the main window, and a hidden modal box blocks every click in the app – the window
+     * still moves but nothing responds (no hang.log, because the UI thread is fine). Now it's a non-modal box, kept on top
+     * of the main window, and only one at a time: later errors while it's open just add to its count.
+     */
+    static void errorNotice(String text) {
+        if (errorDialog != null && errorDialog.isDisplayable()) { errorsSince++; errorDialog.setTitle("Mesh Console error (+" + errorsSince + " more – see crash.log)"); return; }
+        java.awt.Window owner = null;
+        for (java.awt.Window w : java.awt.Window.getWindows()) if (w instanceof javax.swing.JFrame f && f.isShowing()) { owner = f; break; }
+        javax.swing.JOptionPane pane = new javax.swing.JOptionPane(text, javax.swing.JOptionPane.ERROR_MESSAGE);
+        javax.swing.JDialog d = pane.createDialog(owner, "Mesh Console error");
+        d.setModal(false);
+        d.setModalityType(java.awt.Dialog.ModalityType.MODELESS);
+        d.setAlwaysOnTop(true);
+        pane.addPropertyChangeListener(ev -> { if (javax.swing.JOptionPane.VALUE_PROPERTY.equals(ev.getPropertyName())) d.dispose(); });
+        errorDialog = d; errorsSince = 0;
+        d.setVisible(true);
+        d.toFront();
+    }
+
     /** The command-line arguments, kept so the self-updater can restart with them. */
     public static String[] ARGS = new String[0];
 
@@ -51,7 +75,7 @@ public class Main {
                 System.err.print(rec);
                 if (!java.awt.GraphicsEnvironment.isHeadless()) {
                     String msg = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
-                    javax.swing.SwingUtilities.invokeLater(() -> javax.swing.JOptionPane.showMessageDialog(null, "Something went wrong in " + t.getName() + ":\n" + msg + "\n\nDetails were written to crash.log in the data folder. The app keeps running.", "Mesh Console error", javax.swing.JOptionPane.ERROR_MESSAGE));
+                    javax.swing.SwingUtilities.invokeLater(() -> errorNotice("Something went wrong in " + t.getName() + ":\n" + msg + "\n\nDetails were written to crash.log in the data folder. The app keeps running."));
                 }
             } catch (Exception ignored) { }
         });
