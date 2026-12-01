@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.29.12 — 2026-12-01
+- **Send my position** (Nodes tab button and right-click menu): sends your position to one node and asks for
+  theirs back, like the official apps' "exchange position". The radio rounds it to the channel's position-precision
+  setting; positions aren't encrypted with the other node's key, so anyone on the channel can read them.
+
 ## 1.29.11 — 2026-11-30
 - **AlertDC on the BBS.** DC's emergency alerts (Everbridge's public page for AlertDC, the same alerts behind the
   evb.gg links in AlertDC texts) are checked every 5 minutes. BBS tab: "AlertDC: DM subscribers (SUB ALERTDC)" and

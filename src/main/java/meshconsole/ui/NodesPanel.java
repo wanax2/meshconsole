@@ -154,6 +154,8 @@ class NodesPanel extends JPanel {
         JButton dm = new JButton("Message node");
         JButton tr = new JButton("Traceroute");
         JButton pos = new JButton("Request position");
+        JButton sendPos = new JButton("Send my position");
+        sendPos.setToolTipText("Sends your position to this node and asks for theirs (anyone on the channel can read positions)");
         JButton map = new JButton("Show on map");
         JButton info = new JButton("Request node info");
         JButton remote = new JButton("Remote info (admin)");
@@ -166,7 +168,7 @@ class NodesPanel extends JPanel {
         info.setToolTipText("Ask the node to resend its name, hardware, role and key");
         remote.setToolTipText("Ask the node for its firmware/metadata and LoRa config – only answered if it trusts this node (admin key)");
         sf.setToolTipText("Ask a store-and-forward server node to replay recent messages you missed");
-        buttons.add(dm); buttons.add(tr); buttons.add(pos); buttons.add(map); buttons.add(info); buttons.add(remote); buttons.add(sf); buttons.add(watch); buttons.add(fav);
+        buttons.add(dm); buttons.add(tr); buttons.add(pos); buttons.add(sendPos); buttons.add(map); buttons.add(info); buttons.add(remote); buttons.add(sf); buttons.add(watch); buttons.add(fav);
         south.add(buttons, BorderLayout.NORTH);
         results.setEditable(false);
         results.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
@@ -184,6 +186,7 @@ class NodesPanel extends JPanel {
         pos.addActionListener(e -> withSelected(n -> {
             try { client.requestPosition(n.num); } catch (IOException ex) { error(ex); }
         }));
+        sendPos.addActionListener(e -> withSelected(this::sendMyPosition));
         info.addActionListener(e -> withSelected(n -> {
             try { client.requestNodeInfo(n.num); } catch (IOException ex) { error(ex); }
         }));
@@ -242,6 +245,7 @@ class NodesPanel extends JPanel {
         JMenuItem title = new JMenuItem(n.displayName() + "  " + n.idString()); title.setEnabled(false); m.add(title); m.addSeparator();
         JMenuItem dm = new JMenuItem("Send direct message…"); dm.addActionListener(a -> onMessageNode.accept(n.num)); m.add(dm);
         JMenuItem tr = new JMenuItem("Traceroute"); tr.addActionListener(a -> { try { client.traceroute(n.num); } catch (IOException ex) { error(ex); } }); m.add(tr);
+        JMenuItem sp = new JMenuItem("Send my position"); sp.addActionListener(a -> sendMyPosition(n)); m.add(sp);
         JMenuItem info = new JMenuItem("Request node info"); info.addActionListener(a -> { try { client.requestNodeInfo(n.num); } catch (IOException ex) { error(ex); } }); m.add(info);
         JMenuItem map = new JMenuItem("Show on map"); map.setEnabled(n.hasPosition); map.addActionListener(a -> onShowOnMap.accept(n.num)); m.add(map);
         m.addSeparator();
@@ -300,5 +304,13 @@ class NodesPanel extends JPanel {
     void tick() {
         if (model.rows.isEmpty()) return;
         model.fireTableRowsUpdated(0, model.rows.size() - 1);
+    }
+
+    /** 1.29.12: "Send my position" – our position to one node, asking for theirs back. */
+    private void sendMyPosition(NodeEntry n) {
+        try {
+            if (!client.sendPositionTo(n.num))
+                JOptionPane.showMessageDialog(this, "This radio has no position to send yet. Set a fixed position (Map tab: right-click → Set as my fixed position) or let its GPS get a fix.");
+        } catch (IOException ex) { error(ex); }
     }
 }

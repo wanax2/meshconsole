@@ -409,6 +409,28 @@ public class MeshClient implements MeshSerial.Listener {
         state.emitLog("Traceroute request sent to " + state.nodeName(to) + " (can take up to a minute)");
     }
 
+    /**
+     * 1.29.12: sends our own position to one node and asks for theirs back – the official apps' "exchange position".
+     * Positions aren't sent with PKI by the firmware, so anyone on the channel could read it; the radio still rounds it
+     * to the channel's position-precision setting. Returns false if we don't have a position to send.
+     */
+    public boolean sendPositionTo(int to) throws IOException {
+        NodeEntry me = state.myNode();
+        if (me == null || !me.hasPosition || (me.lat == 0 && me.lon == 0)) return false;
+        MeshSerial s = requireSerial();
+        Position.Builder pb = Position.newBuilder().setLatitudeI((int) Math.round(me.lat * 1e7)).setLongitudeI((int) Math.round(me.lon * 1e7))
+                .setTime((int) (System.currentTimeMillis() / 1000));
+        if (me.altitude != 0) pb.setAltitude(me.altitude);
+        Data data = Data.newBuilder().setPortnum(PortNum.POSITION_APP).setPayload(pb.build().toByteString()).setWantResponse(true).build();
+        MeshPacket pkt = MeshPacket.newBuilder().setTo(to).setChannel(0).setId(newPacketId())
+                .setWantAck(true).setHopLimit(hopLimit()).setDecoded(data).build();
+        sender.submit(() -> {
+            try { s.send(ToRadio.newBuilder().setPacket(pkt).build()); state.emitLog("Position sent to " + state.nodeName(to) + " (and asked for theirs)"); }
+            catch (IOException e) { state.emitLog("Position send failed: " + e.getMessage()); }
+        });
+        return true;
+    }
+
     /** Asks a node to send its position (want_response on POSITION_APP). */
     public void requestPosition(int to) throws IOException {
         MeshSerial s = requireSerial();
