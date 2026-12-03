@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.15 — 2026-12-02
+- **Right-click a node on the map** for the same menu as on the Nodes tab: send a DM, traceroute, send my position,
+  request node info, request position, watch, mark as mine, favourite on the radio, copy !id – plus how far away it is
+  and in which direction, and "Show in Nodes list". Right-clicking empty map still gives the waypoint / fixed position /
+  private location menu.
+- The node menu (both places) gains **Request position** and **Copy coordinates**.
+
 ## 1.29.14 — 2026-12-02
 - **Private map location for your own node.** Map tab, right-click → "Set my private map location here": your node is
   drawn there on the map (and distances and bearings on the map are measured from there), while the radio keeps its own

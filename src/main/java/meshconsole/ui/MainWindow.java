@@ -202,6 +202,8 @@ public class MainWindow extends JFrame {
 
         nodesPanel.setOnMessageNode(num -> { messagesPanel.selectDestination(num); tabs.setSelectedComponent(messagesPanel); });
         nodesPanel.setOnShowOnMap(num -> { mapPanel.centerOn(num); tabs.setSelectedComponent(mapPanel); });
+        mapPanel.nodeMenu = n -> nodesPanel.nodeMenu(n, true);
+        nodesPanel.onShowInList = num -> { tabs.setSelectedComponent(nodesPanel); nodesPanel.selectNode(num); };
 
         connect.addActionListener(e -> { userTookOver = true; toggleConnect(); });
         client.setConnectionListener((c, d) -> SwingUtilities.invokeLater(() -> {

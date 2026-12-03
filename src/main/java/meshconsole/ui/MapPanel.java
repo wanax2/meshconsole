@@ -30,6 +30,9 @@ import java.util.concurrent.Executors;
 class MapPanel extends JPanel {
     // 1.29.14: our own node is drawn at the private location (my-location.txt) when one is set; the radio's own,
     // broadcast position is untouched. Every map use of a node's position goes through these.
+    /** 1.29.15: builds a node's right-click menu (set by the main window from the Nodes tab). */
+    java.util.function.Function<NodeEntry, JPopupMenu> nodeMenu;
+
     private double latOf(NodeEntry n) { return PrivateLocation.applies(n, state.myNodeNum()) ? PrivateLocation.lat() : n.lat; }
     private double lonOf(NodeEntry n) { return PrivateLocation.applies(n, state.myNodeNum()) ? PrivateLocation.lon() : n.lon; }
     private boolean hasPos(NodeEntry n) { return n != null && (n.hasPosition || PrivateLocation.applies(n, state.myNodeNum())); }
@@ -436,6 +439,25 @@ class MapPanel extends JPanel {
                     repaint();
                 }
                 @Override public void mouseClicked(MouseEvent e) {
+                    if (SwingUtilities.isRightMouseButton(e) && nodeMenu != null) {
+                        // 1.29.15: right-click on a node: the same menu as on the Nodes tab
+                        NodeEntry on = null; long nowR = System.currentTimeMillis(); NodeEntry meR = state.myNode(); double best = 12;
+                        for (NodeEntry n : state.nodes()) {
+                            if (!hasPos(n) || !visible(n, nowR, meR)) continue;
+                            double dd = toScreen(latOf(n), lonOf(n)).distance(e.getPoint());
+                            if (dd < best) { best = dd; on = n; }
+                        }
+                        if (on != null) {
+                            JPopupMenu nm = nodeMenu.apply(on);
+                            if (meR != null && hasPos(meR) && on.num != meR.num) {
+                                double dm = Fmt.distanceM(latOf(meR), lonOf(meR), latOf(on), lonOf(on));
+                                JMenuItem far = new JMenuItem(String.format("%s away at %.0f°", Fmt.distance(dm), bearingDeg(latOf(meR), lonOf(meR), latOf(on), lonOf(on))));
+                                far.setEnabled(false); nm.insert(far, 1);
+                            }
+                            nm.show(MapView.this, e.getX(), e.getY());
+                            return;
+                        }
+                    }
                     if (SwingUtilities.isRightMouseButton(e)) {
                         double lat = yToLat(latToY(centerLat, zoom) + e.getY() - getHeight() / 2.0, zoom);
                         double lon = xToLon(lonToX(centerLon, zoom) + e.getX() - getWidth() / 2.0, zoom);

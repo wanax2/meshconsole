@@ -215,6 +215,7 @@ class NodesPanel extends JPanel {
 
     void setOnMessageNode(IntConsumer c) { onMessageNode = c; }
     void setOnShowOnMap(IntConsumer c) { onShowOnMap = c; }
+    IntConsumer onShowInList;
 
     /** Turns a display string like "-107 dBm", "3.2 dB", "12%", "1.4 km", "5 m ago", "direct", "?" into a sortable number. */
     private static double parseNum(Object o) {
@@ -241,13 +242,32 @@ class NodesPanel extends JPanel {
         withSelected(n -> holder[0] = n);
         NodeEntry n = holder[0];
         if (n == null) return;
+        nodeMenu(n, false).show(table, e.getX(), e.getY());
+    }
+
+    /** Selects a node in the table (clearing the filter if it hides it) – used by the map's "Show in Nodes list". */
+    void selectNode(int num) {
+        for (int i = 0; i < model.rows.size(); i++) if (model.rows.get(i).num == num) {
+            int vr = table.convertRowIndexToView(i);
+            if (vr >= 0) { table.setRowSelectionInterval(vr, vr); table.scrollRectToVisible(table.getCellRect(vr, 0, true)); }
+            return;
+        }
+    }
+
+    /**
+     * 1.29.15: the node's right-click menu, shared by the Nodes table and the map. fromMap swaps "Show on map" for
+     * "Show in Nodes list".
+     */
+    JPopupMenu nodeMenu(NodeEntry n, boolean fromMap) {
         JPopupMenu m = new JPopupMenu();
         JMenuItem title = new JMenuItem(n.displayName() + "  " + n.idString()); title.setEnabled(false); m.add(title); m.addSeparator();
         JMenuItem dm = new JMenuItem("Send direct message…"); dm.addActionListener(a -> onMessageNode.accept(n.num)); m.add(dm);
         JMenuItem tr = new JMenuItem("Traceroute"); tr.addActionListener(a -> { try { client.traceroute(n.num); } catch (IOException ex) { error(ex); } }); m.add(tr);
         JMenuItem sp = new JMenuItem("Send my position"); sp.addActionListener(a -> sendMyPosition(n)); m.add(sp);
         JMenuItem info = new JMenuItem("Request node info"); info.addActionListener(a -> { try { client.requestNodeInfo(n.num); } catch (IOException ex) { error(ex); } }); m.add(info);
-        JMenuItem map = new JMenuItem("Show on map"); map.setEnabled(n.hasPosition); map.addActionListener(a -> onShowOnMap.accept(n.num)); m.add(map);
+        JMenuItem rp = new JMenuItem("Request position"); rp.addActionListener(a -> { try { client.requestPosition(n.num); } catch (IOException ex) { error(ex); } }); m.add(rp);
+        if (fromMap) { JMenuItem list = new JMenuItem("Show in Nodes list"); list.addActionListener(a -> { if (onShowInList != null) onShowInList.accept(n.num); }); m.add(list); }
+        else { JMenuItem map = new JMenuItem("Show on map"); map.setEnabled(n.hasPosition); map.addActionListener(a -> onShowOnMap.accept(n.num)); m.add(map); }
         m.addSeparator();
         JMenuItem watch = new JMenuItem(n.watched ? "Stop watching" : "Watch (alert when lost / back)"); watch.addActionListener(a -> { n.watched = !n.watched; state.notifyNodesChanged(); }); m.add(watch);
         boolean mine = meshconsole.mesh.MeshState.isMine(n.num);
@@ -257,7 +277,8 @@ class NodesPanel extends JPanel {
         m.add(mineItem);
         JMenuItem fav = new JMenuItem(n.isFavorite ? "★ Remove favourite on radio" : "★ Favourite on radio"); fav.addActionListener(a -> { try { client.setFavoriteOnRadio(n.num, !n.isFavorite); } catch (IOException ex) { error(ex); } }); m.add(fav);
         JMenuItem copy = new JMenuItem("Copy !id"); copy.addActionListener(a -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(n.idString()), null)); m.add(copy);
-        m.show(table, e.getX(), e.getY());
+        if (n.hasPosition) { JMenuItem cc = new JMenuItem("Copy coordinates"); cc.addActionListener(a -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(String.format(java.util.Locale.ROOT, "%.6f, %.6f", n.lat, n.lon)), null)); m.add(cc); }
+        return m;
     }
 
     private void withSelected(java.util.function.Consumer<NodeEntry> action) {
