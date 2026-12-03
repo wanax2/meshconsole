@@ -4,6 +4,7 @@ import meshconsole.mesh.CoverageSample;
 import meshconsole.mesh.MeshClient;
 import meshconsole.mesh.MeshState;
 import meshconsole.mesh.NodeEntry;
+import meshconsole.mesh.PrivateLocation;
 import meshconsole.mesh.WaypointEntry;
 
 import javax.imageio.ImageIO;
@@ -27,6 +28,12 @@ import java.util.concurrent.Executors;
  * first time) and cached under ./tilecache so the map still works offline later.
  */
 class MapPanel extends JPanel {
+    // 1.29.14: our own node is drawn at the private location (my-location.txt) when one is set; the radio's own,
+    // broadcast position is untouched. Every map use of a node's position goes through these.
+    private double latOf(NodeEntry n) { return PrivateLocation.applies(n, state.myNodeNum()) ? PrivateLocation.lat() : n.lat; }
+    private double lonOf(NodeEntry n) { return PrivateLocation.applies(n, state.myNodeNum()) ? PrivateLocation.lon() : n.lon; }
+    private boolean hasPos(NodeEntry n) { return n != null && (n.hasPosition || PrivateLocation.applies(n, state.myNodeNum())); }
+
     private final Coalesce mapCoalesce = new Coalesce(1000, () -> { MapPanel.this.view.autoCenterOnce(); MapPanel.this.view.repaint(); });
     private static final int TILE = 256;
     private final MeshState state;
@@ -206,13 +213,13 @@ class MapPanel extends JPanel {
 
     void centerOnMe() {
         NodeEntry m = state.myNode();
-        if (m != null && m.hasPosition) view.setCenter(m.lat, m.lon, Math.max(view.zoom, 12));
+        if (m != null && hasPos(m)) view.setCenter(latOf(m), lonOf(m), Math.max(view.zoom, 12));
         else status.setText("This radio has no position yet");
     }
 
     void centerOn(int nodeNum) {
         NodeEntry n = state.node(nodeNum);
-        if (n != null && n.hasPosition) view.setCenter(n.lat, n.lon, Math.max(view.zoom, 13));
+        if (n != null && hasPos(n)) view.setCenter(latOf(n), lonOf(n), Math.max(view.zoom, 13));
         else status.setText("That node has no position");
     }
 
@@ -252,7 +259,7 @@ class MapPanel extends JPanel {
     List<meshconsole.mqtt.MapReportWatcher.Report> nearbyReports() {
         if (mqttMap == null) return List.of();
         NodeEntry me = state.myNode();
-        boolean havePos = me != null && me.hasPosition;
+        boolean havePos = me != null && hasPos(me);
         double maxM = (Integer) mqttRadius.getValue() * 1000.0;
         List<meshconsole.mqtt.MapReportWatcher.Report> out = new ArrayList<>();
         for (meshconsole.mqtt.MapReportWatcher.Report r : mqttMap.reports()) {
@@ -261,10 +268,10 @@ class MapPanel extends JPanel {
             meshconsole.mqtt.MapReportWatcher.Source src = (meshconsole.mqtt.MapReportWatcher.Source) mqttSource.getSelectedItem();
             if (src == meshconsole.mqtt.MapReportWatcher.Source.MAP_REPORTS && !r.viaMap) continue;
             if (src == meshconsole.mqtt.MapReportWatcher.Source.CHANNEL && !r.viaChannel) continue;
-            if (havePos && Fmt.distanceM(me.lat, me.lon, r.lat, r.lon) > maxM) continue;
+            if (havePos && Fmt.distanceM(latOf(me), lonOf(me), r.lat, r.lon) > maxM) continue;
             out.add(r);
         }
-        if (havePos) out.sort(Comparator.comparingDouble(r -> Fmt.distanceM(me.lat, me.lon, r.lat, r.lon)));
+        if (havePos) out.sort(Comparator.comparingDouble(r -> Fmt.distanceM(latOf(me), lonOf(me), r.lat, r.lon)));
         return out;
     }
 
@@ -282,7 +289,7 @@ class MapPanel extends JPanel {
     String describe(meshconsole.mqtt.MapReportWatcher.Report r) {
         NodeEntry me = state.myNode();
         String where = "";
-        if (me != null && me.hasPosition) where = String.format("  %s at %.0f°", Fmt.distance(Fmt.distanceM(me.lat, me.lon, r.lat, r.lon)), bearingDeg(me.lat, me.lon, r.lat, r.lon));
+        if (me != null && hasPos(me)) where = String.format("  %s at %.0f°", Fmt.distance(Fmt.distanceM(latOf(me), lonOf(me), r.lat, r.lon)), bearingDeg(latOf(me), lonOf(me), r.lat, r.lon));
         String fuzz = r.fuzzMetres() > 0 ? String.format(" (±%.0f m)", r.fuzzMetres()) : "";
         return (r.longName.isBlank() ? r.idString() : r.longName) + " " + r.idString() + where + fuzz + "  ·  " + r.preset + " " + r.role
                 + "  ·  " + r.via() + " " + Fmt.ago(r.lastSeen) + " ago  ·  " + heardText(r.num);
@@ -291,15 +298,15 @@ class MapPanel extends JPanel {
     private void showNearbyList() {
         if (mqttMap == null || !showMqtt.isSelected()) { showMqtt.setSelected(true); mqttPrefs.putBoolean("on", true); setMqtt(true); }
         NodeEntry me = state.myNode();
-        boolean havePos = me != null && me.hasPosition;
+        boolean havePos = me != null && hasPos(me);
         List<meshconsole.mqtt.MapReportWatcher.Report> list = nearbyReports();
         String[] cols = {"Name", "Short", "ID", "Distance", "Bearing", "Preset", "Role", "Hardware", "Seen via", "Last seen", "Your radio"};
         Object[][] rows = new Object[list.size()][];
         for (int i = 0; i < list.size(); i++) {
             meshconsole.mqtt.MapReportWatcher.Report r = list.get(i);
             rows[i] = new Object[]{r.longName, r.shortName, r.idString(),
-                    havePos ? Fmt.distance(Fmt.distanceM(me.lat, me.lon, r.lat, r.lon)) : "?",
-                    havePos ? String.format("%.0f°", bearingDeg(me.lat, me.lon, r.lat, r.lon)) : "?",
+                    havePos ? Fmt.distance(Fmt.distanceM(latOf(me), lonOf(me), r.lat, r.lon)) : "?",
+                    havePos ? String.format("%.0f°", bearingDeg(latOf(me), lonOf(me), r.lat, r.lon)) : "?",
                     r.preset, r.role, r.hw, r.via(), Fmt.ago(r.lastSeen) + " ago", heardText(r.num)};
         }
         JTable t = new JTable(rows, cols) { @Override public boolean isCellEditable(int r, int c) { return false; } };
@@ -318,12 +325,12 @@ class MapPanel extends JPanel {
     }
 
     void fitAll() {
-        List<NodeEntry> ns = state.nodes().stream().filter(n -> n.hasPosition).toList();
+        List<NodeEntry> ns = state.nodes().stream().filter(n -> hasPos(n)).toList();
         if (ns.isEmpty()) { status.setText("No nodes with a position yet"); return; }
         double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
         for (NodeEntry n : ns) {
-            minLat = Math.min(minLat, n.lat); maxLat = Math.max(maxLat, n.lat);
-            minLon = Math.min(minLon, n.lon); maxLon = Math.max(maxLon, n.lon);
+            minLat = Math.min(minLat, latOf(n)); maxLat = Math.max(maxLat, latOf(n));
+            minLon = Math.min(minLon, lonOf(n)); maxLon = Math.max(maxLon, lonOf(n));
         }
         view.fit(minLat, maxLat, minLon, maxLon);
     }
@@ -444,7 +451,21 @@ class MapPanel extends JPanel {
                                 catch (java.io.IOException ex) { SwingUtilities.invokeLater(() -> status.setText("Failed: " + ex.getMessage())); }
                             }, "set-position").start();
                         });
-                        menu.add(wp); menu.add(fix);
+                        JMenuItem priv = new JMenuItem("Set my private map location here");
+                        priv.setToolTipText("Draws your node here on this map only. Nothing is sent to the radio; others still see the radio's (blurred) position.");
+                        priv.addActionListener(a -> {
+                            JCheckBox web = new JCheckBox("Also use it on the web console's map", PrivateLocation.onWebMap());
+                            Object[] msg = {String.format("<html>Draw your node at %.5f, %.5f on this map?<br><br>It's stored only in my-location.txt in the data folder and is<br>never sent to the radio or the mesh. The radio keeps broadcasting<br>its own position at the channel's position precision.</html>", lat, lon), web};
+                            if (JOptionPane.showConfirmDialog(MapPanel.this, msg, "Private map location", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+                            try { PrivateLocation.save(lat, lon, web.isSelected()); status.setText(String.format("Your node is drawn at %.5f, %.5f (private – not sent to the radio)", lat, lon)); repaint(); }
+                            catch (java.io.IOException ex) { status.setText("Couldn't save: " + ex.getMessage()); }
+                        });
+                        menu.add(wp); menu.add(fix); menu.add(priv);
+                        if (PrivateLocation.isSet()) {
+                            JMenuItem clr = new JMenuItem("Clear my private map location");
+                            clr.addActionListener(a -> { try { PrivateLocation.clear(); status.setText("Your node is drawn at the radio's position again"); repaint(); } catch (java.io.IOException ex) { status.setText("Couldn't clear: " + ex.getMessage()); } });
+                            menu.add(clr);
+                        }
                         JMenuItem beam = new JMenuItem("Antenna beam overlay…");
                         beam.addActionListener(a -> {
                             java.util.prefs.Preferences pr = beamPrefs();
@@ -470,8 +491,8 @@ class MapPanel extends JPanel {
                     NodeEntry hit = null;
                     long nowHit = System.currentTimeMillis(); NodeEntry meHit = state.myNode();
                     for (NodeEntry n : state.nodes()) {
-                        if (!n.hasPosition || !visible(n, nowHit, meHit)) continue;
-                        Point p = toScreen(n.lat, n.lon);
+                        if (!hasPos(n) || !visible(n, nowHit, meHit)) continue;
+                        Point p = toScreen(latOf(n), lonOf(n));
                         if (p.distance(e.getPoint()) < 10) { hit = n; break; }
                     }
                     if (hit == null && showMqtt.isSelected()) {
@@ -483,7 +504,7 @@ class MapPanel extends JPanel {
                     selected = hit;
                     if (hit != null) {
                         NodeEntry me = state.myNode();
-                        String dist = (me != null && me.hasPosition && me.num != hit.num) ? "  " + Fmt.distance(Fmt.distanceM(me.lat, me.lon, hit.lat, hit.lon)) + " away" : "";
+                        String dist = (me != null && hasPos(me) && me.num != hit.num) ? "  " + Fmt.distance(Fmt.distanceM(latOf(me), lonOf(me), latOf(hit), lonOf(hit))) + " away" : "";
                         status.setText(hit.displayName() + " " + hit.idString() + (hit.town.isEmpty() ? "" : "  near " + hit.town) + dist + "  heard " + Fmt.ago(hit.lastHeardMillis()) + " ago"
                                 + "  · position: " + hit.locationSourceName() + (hit.altitude != 0 ? String.format("  · %,d ft", Math.round(hit.altitude * 3.281)) : "")
                                 + (hit.snr != 0 ? String.format("  SNR %.1f", hit.snr) : "") + (hit.rssi != 0 ? "  RSSI " + hit.rssi : ""));
@@ -512,8 +533,8 @@ class MapPanel extends JPanel {
         void autoCenterOnce() {
             if (centeredOnce) return;
             NodeEntry me = state.myNode();
-            if (me != null && me.hasPosition) { setCenter(me.lat, me.lon, 12); centeredOnce = true; return; }
-            for (NodeEntry n : state.nodes()) if (n.hasPosition) { setCenter(n.lat, n.lon, 10); centeredOnce = true; return; }
+            if (me != null && hasPos(me)) { setCenter(latOf(me), lonOf(me), 12); centeredOnce = true; return; }
+            for (NodeEntry n : state.nodes()) if (hasPos(n)) { setCenter(latOf(n), lonOf(n), 10); centeredOnce = true; return; }
         }
 
         void setCenter(double lat, double lon, int z) {
@@ -563,7 +584,7 @@ class MapPanel extends JPanel {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             List<NodeEntry> nodes = state.nodes();
             NodeEntry me = state.myNode();
-            Point mePt = (me != null && me.hasPosition) ? toScreen(me.lat, me.lon) : null;
+            Point mePt = (me != null && hasPos(me)) ? toScreen(latOf(me), lonOf(me)) : null;
             if (!Double.isNaN(markLat)) {   // the spot found with "Go to"
                 Point mp = toScreen(markLat, markLon);
                 g.setColor(new Color(220, 40, 40)); g.setStroke(new BasicStroke(2.5f));
@@ -577,7 +598,7 @@ class MapPanel extends JPanel {
             if (mePt != null && bp.getBoolean("on", false)) {
                 try {
                     double brg = Double.parseDouble(bp.get("bearing", "60")), wid = Double.parseDouble(bp.get("width", "50"));
-                    double kmLen = 15; Point far = toScreen(me.lat + kmLen / 111.0 * Math.cos(Math.toRadians(brg)), me.lon + kmLen / (111.0 * Math.cos(Math.toRadians(me.lat))) * Math.sin(Math.toRadians(brg)));
+                    double kmLen = 15; Point far = toScreen(latOf(me) + kmLen / 111.0 * Math.cos(Math.toRadians(brg)), lonOf(me) + kmLen / (111.0 * Math.cos(Math.toRadians(latOf(me)))) * Math.sin(Math.toRadians(brg)));
                     double rpx = Math.hypot(far.x - mePt.x, far.y - mePt.y);
                     java.awt.geom.Arc2D wedge = new java.awt.geom.Arc2D.Double(mePt.x - rpx, mePt.y - rpx, 2 * rpx, 2 * rpx, 90 - brg - wid / 2, wid, java.awt.geom.Arc2D.PIE);
                     g.setColor(new Color(60, 120, 220, 40)); g.fill(wedge);
@@ -627,12 +648,12 @@ class MapPanel extends JPanel {
                 g.setStroke(new BasicStroke(1.2f));
                 g.setFont(g.getFont().deriveFont(9f));
                 for (NodeEntry n : nodes) {
-                    if (!n.hasPosition || n.neighbors.isEmpty()) continue;
-                    Point a = toScreen(n.lat, n.lon);
+                    if (!hasPos(n) || n.neighbors.isEmpty()) continue;
+                    Point a = toScreen(latOf(n), lonOf(n));
                     for (Map.Entry<Integer, Float> e : n.neighbors.entrySet()) {
                         NodeEntry o = state.node(e.getKey());
-                        if (o == null || !o.hasPosition) continue;
-                        Point b = toScreen(o.lat, o.lon);
+                        if (o == null || !hasPos(o)) continue;
+                        Point b = toScreen(latOf(o), lonOf(o));
                         g.setColor(new Color(60, 160, 90, 140));
                         g.drawLine(a.x, a.y, b.x, b.y);
                         g.setColor(new Color(20, 90, 40));
@@ -645,8 +666,8 @@ class MapPanel extends JPanel {
                 g.setColor(new Color(40, 90, 200, 110));
                 g.setStroke(new BasicStroke(1.5f));
                 for (NodeEntry n : nodes) {
-                    if (!n.hasPosition || n.num == me.num || n.hopsAway != 0) continue;
-                    Point p = toScreen(n.lat, n.lon);
+                    if (!hasPos(n) || n.num == me.num || n.hopsAway != 0) continue;
+                    Point p = toScreen(latOf(n), lonOf(n));
                     g.drawLine(mePt.x, mePt.y, p.x, p.y);
                 }
             }
@@ -699,7 +720,7 @@ class MapPanel extends JPanel {
             hullText = "";
             if (showHull.isSelected()) {
                 List<double[]> pts = new java.util.ArrayList<>();
-                for (NodeEntry n : nodes) if (n.hasPosition && !(n.lat == 0 && n.lon == 0) && !n.viaMqtt && visible(n, now, me)) pts.add(new double[]{n.lat, n.lon});
+                for (NodeEntry n : nodes) if (hasPos(n) && !(latOf(n) == 0 && lonOf(n) == 0) && !n.viaMqtt && visible(n, now, me)) pts.add(new double[]{latOf(n), lonOf(n)});
                 List<double[]> hull = convexHull(pts);
                 if (hull.size() >= 3) {
                     java.awt.geom.Path2D.Double path = new java.awt.geom.Path2D.Double();
@@ -713,8 +734,8 @@ class MapPanel extends JPanel {
             }
             g.setFont(g.getFont().deriveFont(Font.BOLD, 11f));
             for (NodeEntry n : nodes) {
-                if (!n.hasPosition) continue;
-                Point p = toScreen(n.lat, n.lon);
+                if (!hasPos(n)) continue;
+                Point p = toScreen(latOf(n), lonOf(n));
                 if (p.x < -50 || p.y < -50 || p.x > w + 50 || p.y > h + 50) continue;
                 boolean isMe = me != null && n.num == me.num;
                 if (!isMe && !visible(n, now, me)) continue;
@@ -734,7 +755,7 @@ class MapPanel extends JPanel {
             }
             g.setColor(Color.DARK_GRAY);
             g.setFont(g.getFont().deriveFont(Font.PLAIN, 11f));
-            long withPos = nodes.stream().filter(n -> n.hasPosition).count();
+            long withPos = nodes.stream().filter(n -> hasPos(n)).count();
             String cov = showCoverage.isSelected() ? "   coverage: " + state.coverage().size() + " pts (green strong → red weak)" : "";
             g.drawString("z" + zoom + "   " + withPos + "/" + nodes.size() + " nodes have a position" + cov + hullText + (online ? "" : "   (tile download failed – offline?)"), 6, h - 6);
         }

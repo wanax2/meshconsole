@@ -93,8 +93,11 @@ public final class WebMap {
               .append(",\"kind\":").append(q(n.kind(System.currentTimeMillis())))   // 1.29.4: marker icon
               .append(",\"locsrc\":").append(n.locationSource)
               .append(",\"town\":").append(q(n.town));
-            if (n.hasPosition && !(n.lat == 0 && n.lon == 0))
-                sb.append(",\"lat\":").append(String.format(Locale.ROOT, "%.6f", n.lat)).append(",\"lon\":").append(String.format(Locale.ROOT, "%.6f", n.lon)).append(",\"alt\":").append(n.altitude);
+            // 1.29.14: our own node at the private location only if the sysop chose to show it on the web map too
+            boolean priv = n.num == my && meshconsole.mesh.PrivateLocation.onWebMap();
+            double la = priv ? meshconsole.mesh.PrivateLocation.lat() : n.lat, lo = priv ? meshconsole.mesh.PrivateLocation.lon() : n.lon;
+            if ((n.hasPosition || priv) && !(la == 0 && lo == 0))
+                sb.append(",\"lat\":").append(String.format(Locale.ROOT, "%.6f", la)).append(",\"lon\":").append(String.format(Locale.ROOT, "%.6f", lo)).append(",\"alt\":").append(n.altitude);
             if (n.temperature != null) sb.append(",\"temp\":").append(String.format(Locale.ROOT, "%.1f", n.temperature));
             sb.append('}');
         }

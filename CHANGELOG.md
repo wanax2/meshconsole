@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.29.14 — 2026-12-02
+- **Private map location for your own node.** Map tab, right-click → "Set my private map location here": your node is
+  drawn there on the map (and distances and bearings on the map are measured from there), while the radio keeps its own
+  position and keeps broadcasting it at the channel's position precision. The spot is stored only in my-location.txt in
+  the data folder and is never sent to the radio or the mesh; BBS replies and "Send my position" still use the radio's
+  position. Optional: "Also use it on the web console's map" (off by default). "Clear my private map location" goes back
+  to the radio's position.
+
 ## 1.29.13 — 2026-12-01
 - **Fixed long freezes of the window** (1½ to 9½ minutes in hang.log). Whenever the node list changed, the Messages
   tab's "To:" dropdown was emptied and refilled one node at a time – about 1,300 of them – and its popup re-measured
