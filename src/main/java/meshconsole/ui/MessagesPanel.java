@@ -13,6 +13,9 @@ import java.awt.*;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Arrays;
 
 class MessagesPanel extends JPanel {
     private final Coalesce nodesCoalesce = new Coalesce(2000, MessagesPanel.this::refreshDests);
@@ -104,6 +107,9 @@ class MessagesPanel extends JPanel {
         table.getColumnModel().getColumn(6).setCellRenderer(new DefaultTableCellRenderer() {
             @Override public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foc, int row, int col) {
                 Component c = super.getTableCellRendererComponent(t, v, sel, foc, row, col);
+                // 1.29.17: text with emoji the table font can't draw gets a font that can (if one is installed)
+                String sv = v == null ? "" : v.toString();
+                if (!sv.isEmpty() && t.getFont().canDisplayUpTo(sv) != -1) { java.awt.Font ef = EmojiFonts.fontFor(sv, t.getFont().getSize2D()); if (ef != null) c.setFont(ef); }
                 if (!sel && row < model.rows.size()) {
                     ChatMessage m = model.rows.get(row);
                     c.setForeground(switch (m.status) {
@@ -143,6 +149,11 @@ class MessagesPanel extends JPanel {
         JPanel line1 = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
         line1.add(new JLabel("To:"));
         dest.setPrototypeDisplayValue(new Dest(0, "A reasonably long node name here"));
+        // 1.29.17: a red outline while the To: box is set to everyone, so a broadcast is never a surprise
+        Runnable markTo = () -> { Dest dd = (Dest) dest.getSelectedItem(); boolean all = dd == null || dd.num() == ChatMessage.BROADCAST;
+            dest.setBorder(all ? BorderFactory.createLineBorder(new java.awt.Color(210, 60, 60), 2) : null);
+            dest.setToolTipText(all ? "Sending to EVERYONE on the channel – pick a node to send a direct message" : "Direct message"); };
+        dest.addItemListener(e -> markTo.run()); dest.addPropertyChangeListener("model", e -> markTo.run()); SwingUtilities.invokeLater(markTo);
         // 1.29.13: every row in the popup is the same size, so it never measures each node name (slow with emoji names)
         Object popup = dest.getAccessibleContext().getAccessibleChild(0);
         if (popup instanceof javax.swing.plaf.basic.ComboPopup cp) { JList<?> l = cp.getList(); l.setFixedCellHeight(Math.max(18, dest.getFontMetrics(dest.getFont()).getHeight() + 4)); l.setFixedCellWidth(420); }
@@ -232,12 +243,50 @@ class MessagesPanel extends JPanel {
         }
         Dest d = (Dest) dest.getSelectedItem();
         int ch = channel.getSelectedIndex() < 0 ? 0 : Integer.parseInt(((String) channel.getSelectedItem()).split(" ")[0]);
+        int to = d == null ? ChatMessage.BROADCAST : d.num();
+        // 1.29.17: a BBS command about to go to the whole channel is almost always meant as a DM to the BBS
+        if (to == ChatMessage.BROADCAST && looksLikeBbsCommand(text)) {
+            NodeEntry bbs = likelyBbs();
+            Object[] opts = bbs != null ? new Object[]{"DM " + bbs.displayName(), "Send to everyone", "Cancel"} : new Object[]{"Send to everyone", "Cancel"};
+            int a = JOptionPane.showOptionDialog(this, "<html>\"" + text.replace("<", "&lt;") + "\" looks like a BBS command, but it's set to go to <b>everyone on the channel</b>.<br>BBS commands only work as a direct message to the BBS.</html>",
+                    "Send to everyone?", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, opts, opts[0]);
+            if (bbs != null && a == 0) { to = bbs.num; selectDestination(bbs.num); ch = 0; }
+            else if (a != (bbs != null ? 1 : 0)) return;
+        }
         try {
-            client.sendText(text, d == null ? ChatMessage.BROADCAST : d.num(), ch);
+            client.sendText(text, to, ch);
             input.setText("");
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Send failed", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    private static final Set<String> BBS_COMMANDS = new HashSet<>(Arrays.asList(("? ?2 HELP W WX FCST ALERTS AQI SUN ME RANGE S T MAP STATS TOP WHO CHECKIN "
+            + "B R P M GB E POLL V SUB UNSUB METAR TAF CAT DA WINDS PIREP DELAY PLANES AV SOLAR ISS SAT METRO NEXT BUS ELEV BIKE "
+            + "SCAN FIRE POLICE EMS INC ASK WORD TRIVIA GUESS ADV SCORE PING NET").split(" ")));
+
+    /** Commands that take words after them ("NEXT ROSSLYN", "SCAN ARL", "M name text"). */
+    private static final Set<String> WITH_ARGS = new HashSet<>(Arrays.asList("NEXT BUS ELEV BIKE SCAN FIRE POLICE EMS INC WHO R D M C METAR TAF SUB UNSUB V AV CAT DA WINDS".split(" ")));
+
+    /**
+     * A message that is just a BBS command: one word on its own ("SCAN", "w", "?"), or – typed in capitals – a command
+     * that takes arguments followed by one or two words ("NEXT ROSSLYN"). Ordinary chat ("Me too!", "sun is out") isn't.
+     */
+    static boolean looksLikeBbsCommand(String text) {
+        String t = text.trim();
+        String[] w = t.split("\\s+");
+        if (w.length == 1) return BBS_COMMANDS.contains(t.toUpperCase(java.util.Locale.ROOT));
+        if (w.length > 3 || !w[0].equals(w[0].toUpperCase(java.util.Locale.ROOT))) return false;
+        return WITH_ARGS.contains(w[0]);
+    }
+
+    /** The BBS this radio most likely means: the most recently heard node with "BBS" in its name (not this radio). */
+    private NodeEntry likelyBbs() {
+        NodeEntry best = null; int my = state.myNodeNum();
+        for (NodeEntry n : state.nodes())
+            if (n.num != my && (n.longName + " " + n.shortName).toUpperCase(java.util.Locale.ROOT).contains("BBS")
+                    && (best == null || n.lastHeardMillis() > best.lastHeardMillis())) best = n;
+        return best;
     }
 
     /** Called from the Nodes tab: pre-select a direct-message destination. */
@@ -314,7 +363,9 @@ class MessagesPanel extends JPanel {
         java.awt.Font emojiFont = new java.awt.Font(System.getProperty("os.name", "").toLowerCase().contains("win") ? "Segoe UI Emoji" : "Dialog", java.awt.Font.PLAIN, 16);
         JPanel strip = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 2, 2)); strip.setOpaque(false);
         for (String emo : REACTIONS) {
-            JButton b = new JButton(emo); b.setFont(emojiFont); b.setMargin(new java.awt.Insets(2, 6, 2, 6)); b.setFocusable(false); b.setEnabled(canReact);
+            // 1.29.17: each button in a font that really has that emoji; a word if no installed font does
+            java.awt.Font ef = EmojiFonts.fontFor(emo, 16f);
+            JButton b = new JButton(ef != null ? emo : EmojiFonts.word(emo)); b.setFont(ef != null ? ef : emojiFont.deriveFont(12f)); b.setMargin(new java.awt.Insets(2, 6, 2, 6)); b.setFocusable(false); b.setEnabled(canReact);
             b.setToolTipText("React " + emo); b.addActionListener(a -> { menu.setVisible(false); react(m, emo); }); strip.add(b);
         }
         JButton other = new JButton("…"); other.setFont(emojiFont); other.setMargin(new java.awt.Insets(2, 6, 2, 6)); other.setFocusable(false); other.setEnabled(canReact);

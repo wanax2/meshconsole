@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.29.17 — 2026-12-04
+- **BBS commands sent to everyone by mistake.** If a message is just a BBS command ("SCAN", "W", "?", "NEXT ROSSLYN")
+  and the To: box is set to everyone, Mesh Console asks first: DM it to the BBS it has heard most recently, send it to
+  everyone anyway, or cancel. Ordinary chat ("Me too!", "sun is out") isn't affected.
+- The To: box gets a red outline while it's set to everyone.
+- **Emoji instead of empty boxes.** Java can't draw colour emoji fonts, so on Linux most emoji showed as boxes. Reaction
+  buttons and the message list now use an installed font that really has the emoji (a black-and-white one such as
+  Symbola: `sudo apt install fonts-symbola`); a reaction button with no such font shows a short word ("+1", "fire")
+  instead of a box, and still sends the real emoji.
+
 ## 1.29.16 — 2026-12-04
 - **How often each advert goes out.** Start an advert with **[x3]** to send it three times per round of adverts, or
   **[x1/3]** to send it only every third round; untagged adverts go out once per round, as before. Repeats are spread
