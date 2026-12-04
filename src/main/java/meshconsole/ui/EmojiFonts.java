@@ -44,7 +44,7 @@ final class EmojiFonts {
         return null;
     }
 
-    private static final Map<String, String> WORDS = Map.ofEntries(Map.entry("👍", "+1"), Map.entry("👎", "-1"), Map.entry("❤️", "love"),
+    private static final Map<String, String> WORDS = Map.ofEntries(Map.entry("👍", "like"), Map.entry("✔️", "✔"), Map.entry("❤️", "love"),
             Map.entry("😂", "lol"), Map.entry("😮", "wow"), Map.entry("😢", "sad"), Map.entry("🔥", "fire"), Map.entry("👋", "wave"),
             Map.entry("✅", "ok"), Map.entry("❓", "?"));
 

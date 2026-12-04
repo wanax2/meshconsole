@@ -347,7 +347,7 @@ class MessagesPanel extends JPanel {
     }
 
     private boolean dmOnly;
-    private static final String[] REACTIONS = {"👍", "👎", "❤️", "😂", "😮", "😢", "🔥", "👋", "✅", "❓"};
+    private static final String[] REACTIONS = {"✔️", "👍", "❤️", "😂", "😮", "😢", "🔥", "👋", "❓"};   // 1.29.18: ✔ first (DejaVu Sans has it, so it shows even without an emoji font); no 👎
 
     private void messagePopup(java.awt.event.MouseEvent e) {
         int r = table.rowAtPoint(e.getPoint());

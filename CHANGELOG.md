@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.29.18 — 2026-12-04
+- Reaction buttons: ✔ comes first (it shows as a real check mark even without an emoji font), 👎 is gone, and 👍
+  is labelled "like" when no installed font can draw it.
+
 ## 1.29.17 — 2026-12-04
 - **BBS commands sent to everyone by mistake.** If a message is just a BBS command ("SCAN", "W", "?", "NEXT ROSSLYN")
   and the To: box is set to everyone, Mesh Console asks first: DM it to the BBS it has heard most recently, send it to
