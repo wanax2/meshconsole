@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.29.16 — 2026-12-04
+- **How often each advert goes out.** Start an advert with **[x3]** to send it three times per round of adverts, or
+  **[x1/3]** to send it only every third round; untagged adverts go out once per round, as before. Repeats are spread
+  through the round, and the same advert never goes out twice in a row (shuffle or not). The rotation carries on across
+  restarts.
+
 ## 1.29.15 — 2026-12-02
 - **Right-click a node on the map** for the same menu as on the Nodes tab: send a DM, traceroute, send my position,
   request node info, request position, watch, mark as mine, favourite on the radio, copy !id – plus how far away it is

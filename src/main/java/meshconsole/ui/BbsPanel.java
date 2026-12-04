@@ -85,12 +85,12 @@ class BbsPanel extends JPanel {
         JCheckBox advOn = new JCheckBox("Advertise daily at", store.advertOn); JTextField advTime = new JTextField(store.advertTime, 11);
         advTime.setToolTipText("One or more times, e.g. 08:00, 17:30 – each sends the next advert in the rotation");
         JTextArea advText = new JTextArea(store.advertText.isBlank() ? store.defaultAdvert() : store.advertText, 3, 60); advText.setLineWrap(true); advText.setWrapStyleWord(true);
-        advText.setToolTipText("Several messages separated by a line containing only --- rotate: one per day, in order. Each must fit 200 bytes.");
+        advText.setToolTipText("<html>Several messages separated by a line containing only --- rotate: one per advert time.<br>Start a message with <b>[x3]</b> to send it three times per round, or <b>[x1/3]</b> to send it only every third round. Each must fit 200 bytes.</html>");
         JLabel advCount = new JLabel();
-        Runnable countAdverts = () -> { java.util.List<String> v = new java.util.ArrayList<>(); for (String part : advText.getText().split("(?m)^\\s*---\\s*$")) if (!part.isBlank()) v.add(part.trim()); int longest = 0; for (String x : v) longest = Math.max(longest, x.getBytes(java.nio.charset.StandardCharsets.UTF_8).length); advCount.setText(v.size() + " message" + (v.size() == 1 ? "" : "s") + (v.size() > 1 ? " rotating" : "") + ", longest " + longest + "/200 bytes" + (longest > 200 ? "  ← too long, will be cut" : "")); };
+        Runnable countAdverts = () -> { java.util.List<String> v = new java.util.ArrayList<>(); for (String part : advText.getText().split("(?m)^\\s*---\\s*$")) if (!part.isBlank()) v.add(part.trim().replaceFirst("(?i)^\\[x\\d{1,2}(/\\d{1,2})?\\]\\s*", "")); int longest = 0; for (String x : v) longest = Math.max(longest, x.getBytes(java.nio.charset.StandardCharsets.UTF_8).length); advCount.setText(v.size() + " message" + (v.size() == 1 ? "" : "s") + (v.size() > 1 ? " rotating" : "") + ", longest " + longest + "/200 bytes" + (longest > 200 ? "  ← too long, will be cut" : "")); };
         advText.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() { public void insertUpdate(javax.swing.event.DocumentEvent e) { countAdverts.run(); } public void removeUpdate(javax.swing.event.DocumentEvent e) { countAdverts.run(); } public void changedUpdate(javax.swing.event.DocumentEvent e) { countAdverts.run(); } });
         countAdverts.run();
-        r2c.add(advOn); r2c.add(advTime); r2c.add(new JLabel("text (--- on its own line separates rotating messages):")); r2c.add(new JScrollPane(advText));
+        r2c.add(advOn); r2c.add(advTime); r2c.add(new JLabel("text (--- separates rotating messages; [x3] = more often, [x1/3] = less):")); r2c.add(new JScrollPane(advText));
         JPanel r2c2 = row();
         JCheckBox advShuffle = new JCheckBox("Shuffle", store.advertShuffle);
         advShuffle.setToolTipText("Every advert once per cycle, in random order; reshuffled each cycle and whenever the adverts change");

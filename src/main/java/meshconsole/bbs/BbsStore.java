@@ -22,29 +22,62 @@ public class BbsStore {
     public boolean advertOn = false; public String advertTime = "09:00", advertText = "", advertDay = "";
     public int advertIndex;
     public String defaultAdvert() { return name + " BBS is online: DM this node ? for bulletins, mail, weather, your signal report & games. 73"; }
-    /** advertText may hold several messages separated by a line of "---"; one is sent per day, in rotation. */
-    public java.util.List<String> advertVariants() {
-        java.util.List<String> l = new java.util.ArrayList<>();
-        for (String part : advertText.split("(?m)^\\s*---\\s*$")) if (!part.isBlank()) l.add(part.trim().replaceAll("\\s*\\n\\s*", " "));
-        if (l.isEmpty()) l.add(defaultAdvert());
+    /**
+     * advertText may hold several messages separated by a line of "---"; one goes out at each advert time, in rotation.
+     * 1.29.16: a message may start with a frequency tag – "[x3]" goes out three times per round of adverts,
+     * "[x1/3]" only in every third round. Untagged messages go out once per round.
+     */
+    public record Advert(String text, int copies, int every) { }
+    private static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile("^\\[x(\\d{1,2})(?:/(\\d{1,2}))?\\]\\s*", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    public java.util.List<Advert> adverts() {
+        java.util.List<Advert> l = new java.util.ArrayList<>();
+        for (String part : advertText.split("(?m)^\\s*---\\s*$")) {
+            if (part.isBlank()) continue;
+            String t = part.trim().replaceAll("\\s*\\n\\s*", " ");
+            int copies = 1, every = 1;
+            java.util.regex.Matcher m = TAG.matcher(t);
+            if (m.find()) {
+                copies = Math.max(1, Math.min(10, Integer.parseInt(m.group(1))));
+                if (m.group(2) != null) { every = Math.max(1, Math.min(30, Integer.parseInt(m.group(2)))); copies = 1; }
+                t = t.substring(m.end());
+            }
+            if (!t.isBlank()) l.add(new Advert(t, copies, every));
+        }
+        if (l.isEmpty()) l.add(new Advert(defaultAdvert(), 1, 1));
         return l;
     }
-    /** Shuffle: every advert once per cycle in random order (a "deck"), reshuffled when it runs out or the adverts change. */
-    public boolean advertShuffle; public final java.util.List<Integer> advertBag = new java.util.ArrayList<>(); public int advertBagHash, advertLast = -1;
+    /** The texts alone (tags removed), in order. */
+    public java.util.List<String> advertVariants() { java.util.List<String> l = new java.util.ArrayList<>(); for (Advert a : adverts()) l.add(a.text()); return l; }
+
+    /** Shuffle: each round's adverts in random order (a "deck"); otherwise in order, repeats spread through the round. */
+    public boolean advertShuffle; public final java.util.List<Integer> advertBag = new java.util.ArrayList<>(); public int advertBagHash, advertLast = -1, advertCycle;
 
     public String nextAdvert() {
-        java.util.List<String> l = advertVariants();
-        if (!advertShuffle) { String a = l.get(Math.floorMod(advertIndex, l.size())); advertIndex++; return a; }
-        int hash = l.hashCode();
+        java.util.List<Advert> l = adverts();
+        int hash = l.hashCode() * 31 + (advertShuffle ? 1 : 0);
         advertBag.removeIf(i -> i >= l.size());
-        if (advertBag.isEmpty() || hash != advertBagHash) {
-            advertBag.clear(); for (int i = 0; i < l.size(); i++) advertBag.add(i);
-            java.util.Collections.shuffle(advertBag);
-            if (advertBag.size() > 1 && advertBag.get(0) == advertLast) java.util.Collections.swap(advertBag, 0, 1);   // never the same one twice in a row across a reshuffle
+        if (hash != advertBagHash) advertBag.clear();
+        int guard = 0;
+        while (advertBag.isEmpty() && guard++ < 40) {          // build the next round (a round can be empty if everything is [x1/N])
+            advertCycle++;
+            int maxCopies = 1; for (Advert a : l) maxCopies = Math.max(maxCopies, a.copies());
+            for (int r = 0; r < maxCopies; r++)                 // round-robin, so the copies of an [x3] advert are spread out
+                for (int i = 0; i < l.size(); i++) { Advert a = l.get(i); if (r < a.copies() && advertCycle % a.every() == 0) advertBag.add(i); }
+            if (advertShuffle) {                                // reshuffle until no advert follows itself (including across rounds)
+                for (int tries = 0; tries < 200; tries++) {
+                    java.util.Collections.shuffle(advertBag);
+                    boolean ok = advertBag.get(0) != advertLast;
+                    for (int k = 1; ok && k < advertBag.size(); k++) ok = !advertBag.get(k).equals(advertBag.get(k - 1));
+                    if (ok) break;
+                }
+            } else if (advertBag.size() > 1 && advertBag.get(0) == advertLast) java.util.Collections.swap(advertBag, 0, 1);
             advertBagHash = hash;
         }
+        if (advertBag.isEmpty()) return l.get(0).text();
         advertLast = advertBag.remove(0);
-        return l.get(advertLast);
+        advertIndex++;
+        return l.get(advertLast).text();
     }
     // ---- 1.29.0: rotating bulletins – a pool of sysop bulletins; one is posted to the board at each set time
     public boolean bulRotOn = false, bulRotShuffle = true, bulRotReplace = true;
@@ -178,7 +211,7 @@ public class BbsStore {
             if (m.get("offGroups") instanceof List<?> og) for (Object o : og) offGroups.add(String.valueOf(o));
             if (m.get("triviaCats") instanceof List<?> tc) for (Object o : tc) triviaCats.add(String.valueOf(o));
             if (m.get("region") != null) region = Json.str(m.get("region"));
-            advertOn = Boolean.TRUE.equals(m.get("advertOn")); advertIndex = (int) Json.num(m.get("advertIndex"), 0); advertShuffle = Boolean.TRUE.equals(m.get("advertShuffle")); advertBagHash = (int) Json.num(m.get("advertBagHash"), 0); advertLast = (int) Json.num(m.get("advertLast"), -1);
+            advertOn = Boolean.TRUE.equals(m.get("advertOn")); advertIndex = (int) Json.num(m.get("advertIndex"), 0); advertShuffle = Boolean.TRUE.equals(m.get("advertShuffle")); advertBagHash = (int) Json.num(m.get("advertBagHash"), 0); advertLast = (int) Json.num(m.get("advertLast"), -1); advertCycle = (int) Json.num(m.get("advertCycle"), 0);
             bulRotOn = Boolean.TRUE.equals(m.get("bulRotOn")); bulRotShuffle = !Boolean.FALSE.equals(m.get("bulRotShuffle")); bulRotReplace = !Boolean.FALSE.equals(m.get("bulRotReplace"));
             if (m.get("bulRotTime") != null) bulRotTime = Json.str(m.get("bulRotTime")); if (m.get("bulRotText") != null) bulRotText = Json.str(m.get("bulRotText")); if (m.get("bulRotDay") != null) bulRotDay = Json.str(m.get("bulRotDay"));
             bulRotIndex = (int) Json.num(m.get("bulRotIndex"), 0); bulRotLast = (int) Json.num(m.get("bulRotLast"), -1); bulRotBagHash = (int) Json.num(m.get("bulRotBagHash"), 0); bulRotPostId = (int) Json.num(m.get("bulRotPostId"), 0);
@@ -216,7 +249,7 @@ public class BbsStore {
         if (loadFailed) return;   // never overwrite a file we couldn't read with defaults; the original is kept as bbs.json.broken-*
         StringBuilder sb = new StringBuilder("{\n");
         sb.append(kv("name", name)).append(kv("welcome", welcome)).append(kv("enabled", enabled)).append(kv("channelTrigger", channelTrigger)).append(kv("triggerWord", triggerWord))
-          .append(kv("maxPosts", maxPosts)).append(kv("cooldownSec", cooldownSec)).append(kv("commandsServed", commandsServed)).append(kv("repliesSent", repliesSent)).append(kv("nextId", nextId)).append(kv("repliesAcked", repliesAcked)).append(kv("callsToday", callsToday)).append(kv("callsDay", callsDay)).append(kv("wmataKey", wmataKey)).append(kv("scannerUrl", scannerUrl)).append(kv("discordWebhook", discordWebhook)).append(kv("station", station)).append(kv("avStations", avStations)).append(kv("catStations", catStations)).append(kv("windsSites", windsSites)).append(kv("digestTime", digestTime)).append(kv("wxCastOn", wxCastOn)).append(kv("wxCastForecast", wxCastForecast)).append(kv("wxCastTime", wxCastTime)).append(kv("wxCastDay", wxCastDay)).append(kv("digestDay", digestDay)).append(kv("pollQuestion", pollQuestion)).append(kv("motd", motd)).append(kv("sysopPassword", sysopPassword)).append(kv("discordBotToken", discordBotToken)).append(kv("discordChannelId", discordChannelId)).append(kv("discordLastId", discordLastId)).append(kv("netTime", netTime)).append(kv("netDay", netDay)).append(kv("netOn", netOn)).append(kv("nwsBroadcast", nwsBroadcast)).append(kv("alertDcOn", alertDcOn)).append(kv("alertDcBroadcast", alertDcBroadcast)).append(kv("alertDcMax", alertDcMax)).append(kv("alertDcOrg", alertDcOrg)).append(kv("alertDcDay", alertDcDay)).append(kv("advertOn", advertOn)).append(kv("advertTime", advertTime)).append(kv("advertText", advertText)).append(kv("advertDay", advertDay)).append(kv("advertIndex", advertIndex)).append(kv("advertShuffle", advertShuffle)).append(kv("advertBagHash", advertBagHash)).append(kv("advertLast", advertLast))
+          .append(kv("maxPosts", maxPosts)).append(kv("cooldownSec", cooldownSec)).append(kv("commandsServed", commandsServed)).append(kv("repliesSent", repliesSent)).append(kv("nextId", nextId)).append(kv("repliesAcked", repliesAcked)).append(kv("callsToday", callsToday)).append(kv("callsDay", callsDay)).append(kv("wmataKey", wmataKey)).append(kv("scannerUrl", scannerUrl)).append(kv("discordWebhook", discordWebhook)).append(kv("station", station)).append(kv("avStations", avStations)).append(kv("catStations", catStations)).append(kv("windsSites", windsSites)).append(kv("digestTime", digestTime)).append(kv("wxCastOn", wxCastOn)).append(kv("wxCastForecast", wxCastForecast)).append(kv("wxCastTime", wxCastTime)).append(kv("wxCastDay", wxCastDay)).append(kv("digestDay", digestDay)).append(kv("pollQuestion", pollQuestion)).append(kv("motd", motd)).append(kv("sysopPassword", sysopPassword)).append(kv("discordBotToken", discordBotToken)).append(kv("discordChannelId", discordChannelId)).append(kv("discordLastId", discordLastId)).append(kv("netTime", netTime)).append(kv("netDay", netDay)).append(kv("netOn", netOn)).append(kv("nwsBroadcast", nwsBroadcast)).append(kv("alertDcOn", alertDcOn)).append(kv("alertDcBroadcast", alertDcBroadcast)).append(kv("alertDcMax", alertDcMax)).append(kv("alertDcOrg", alertDcOrg)).append(kv("alertDcDay", alertDcDay)).append(kv("advertOn", advertOn)).append(kv("advertTime", advertTime)).append(kv("advertText", advertText)).append(kv("advertDay", advertDay)).append(kv("advertIndex", advertIndex)).append(kv("advertShuffle", advertShuffle)).append(kv("advertBagHash", advertBagHash)).append(kv("advertLast", advertLast)).append(kv("advertCycle", advertCycle))
           .append(kv("bulRotOn", bulRotOn)).append(kv("bulRotShuffle", bulRotShuffle)).append(kv("bulRotReplace", bulRotReplace)).append(kv("bulRotTime", bulRotTime)).append(kv("bulRotText", bulRotText)).append(kv("bulRotDay", bulRotDay)).append(kv("bulRotIndex", bulRotIndex)).append(kv("bulRotLast", bulRotLast)).append(kv("bulRotBagHash", bulRotBagHash)).append(kv("bulRotPostId", bulRotPostId));
         { StringBuilder b = new StringBuilder("\"bulRotBag\":["); for (int i = 0; i < bulRotBag.size(); i++) { if (i > 0) b.append(','); b.append(bulRotBag.get(i)); } sb.append(b).append("],\n"); }
         { StringBuilder b = new StringBuilder("\"advertBag\":["); for (int i = 0; i < advertBag.size(); i++) { if (i > 0) b.append(','); b.append(advertBag.get(i)); } sb.append(b).append("],\n"); }
