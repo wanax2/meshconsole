@@ -59,6 +59,78 @@ final class BbsScanner {
         return out;
     }
 
+    // ---- 1.29.19: "what's happening" instead of the newest calls, which are mostly "copy" and "10-4"
+    private static final java.util.regex.Pattern ROUTINE = java.util.regex.Pattern.compile(
+            "(?i)^[\\s.,!?-]*(copy( that)?|10-4|received|roger|ok(ay)?|affirm(ative)?|negative|thank(s| you)( very much)?|go ahead|stand ?by|"
+            + "clear|en ?route|on scene|responding|yes( sir| ma'?am)?|no( sir| ma'?am)?|that'?s correct|correct|understood|"
+            + "\\[?blank_audio\\]?|\\(?music\\)?|\\.\\.\\.|you)[\\s.,!?-]*$");
+    private static final java.util.regex.Pattern EVENT = java.util.regex.Pattern.compile(
+            "(?i)\\b(fire|smoke|alarm|crash|collision|accident|wreck|injur\\w*|shot|shots|shooting|stab\\w*|assault|robbery|burglar\\w*|"
+            + "medical|unconscious|cardiac|breathing|overdose|seizure|fall|fell|rescue|hazmat|gas leak|odor|pursuit|missing|structure|"
+            + "entrap\\w*|transport|hospital|trauma|bleeding|weapon|gun|suspect|fight|disturbance|alarm|flood|wires down|tree down)\\b");
+    private static final java.util.regex.Pattern PLACE = java.util.regex.Pattern.compile(
+            "(?i)(\\b\\d{2,5}\\s+(block\\b|[a-z]+\\s+(st|street|rd|road|ave|avenue|blvd|boulevard|pike|pkwy|parkway|dr|drive|ln|lane|way|pl|place|ct|court|hwy|highway)\\b)"
+            + "|\\bintersection\\b|\\b(route|rt|i)-?\\s?\\d{1,3}\\b|\\bmetro\\b|\\bstation\\b)");
+
+    /** How informative a transcript is: 0 for "copy", "10-4" and other routine chatter; higher with events and places. */
+    static int score(String text) {
+        String t = text.trim();
+        if (t.length() < 20 || ROUTINE.matcher(t).matches()) return 0;
+        String[] w = t.split("\\s+");
+        if (w.length < 4) return 0;
+        Set<String> uniq = new HashSet<>(); for (String x : w) uniq.add(x.toLowerCase());
+        if (uniq.size() * 2 < w.length) return 0;                       // "you you you you" – transcription noise
+        int sc = Math.min(3, w.length / 6);
+        if (EVENT.matcher(t).find()) sc += 3;
+        if (PLACE.matcher(t).find()) sc += 2;
+        return sc;
+    }
+
+    /** The most informative calls of the last hour (newest first among them), or a "quiet" line. */
+    static List<String> notable(String url, String filter, int n, String want) {
+        List<String> out = new ArrayList<>();
+        int seen = 0;
+        try {
+            long from = System.currentTimeMillis() - 3600_000L;
+            Object root = Json.parse(BbsExtras.get(base(url) + "/api/calls?from=" + from + "&limit=2000"));
+            List<?> calls = root instanceof List<?> l ? l : List.of();
+            String re = filter == null ? null : "(?i).*(" + filter + ").*";
+            record C(long t, int sc, String line) { }
+            List<C> good = new ArrayList<>();
+            Set<String> dup = new HashSet<>();
+            for (Object o : calls) {
+                Map<?, ?> c = (Map<?, ?>) o;
+                String text = Json.str(c.get("text")).trim(), tg = Json.str(c.get("tgLabel")), group = Json.str(c.get("group"));
+                if (text.isEmpty()) continue;
+                if (re != null && !(tg + " " + group).matches(re)) continue;
+                String sys = Json.str(c.get("sysLabel"));
+                if (!area(sys, want)) continue;
+                seen++;
+                int sc = score(text);
+                if (sc < 3 || !dup.add(text.toLowerCase().replaceAll("\\W+", ""))) continue;
+                long t = (long) Double.parseDouble(Json.str(c.get("start")));
+                good.add(new C(t, sc, code(sys) + " " + HM.format(Instant.ofEpochMilli(t)) + " " + shortTg(tg) + ": " + clip(text, 105)));
+            }
+            good.sort((a, b) -> Long.compare(b.t(), a.t()));   // the newest of the informative calls
+            for (C c : good.subList(0, Math.min(n, good.size()))) out.add(c.line());
+        } catch (Exception e) { return List.of("Scanner not reachable right now."); }
+        if (out.isEmpty()) out.add(seen == 0 ? "Nothing transcribed in the last hour" + (filter == null ? "." : " for that.")
+                : "Quiet: " + seen + " calls in the last hour, all routine. SCAN ALL for the raw latest.");
+        return out;
+    }
+
+    /** SCAN: incidents of the last 2 h, then the most informative calls of the last hour. */
+    static List<String> summary(String url, String want) {
+        List<String> out = new ArrayList<>();
+        List<String> inc = incidents(url, 2, 3, want);
+        boolean hasInc = !inc.isEmpty() && !inc.get(0).startsWith("No incidents") && !inc.get(0).startsWith("Scanner not");
+        if (hasInc) out.addAll(inc);
+        List<String> calls = notable(url, null, hasInc ? 2 : 3, want);
+        if (hasInc && calls.size() == 1 && calls.get(0).startsWith("Quiet")) return out;
+        out.addAll(calls);
+        return out;
+    }
+
     /** Recent incidents (places named in transcripts), newest first. */
     static List<String> incidents(String url, int hours, int n) { return incidents(url, hours, n, null); }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.19 — 2026-12-05
+- **SCAN shows what's happening, not the newest chatter.** It used to send the four newest transcripts, which are
+  mostly "copy", "10-4" and "thank you". Now it sends incidents of the last two hours plus the newest *informative*
+  calls of the last hour – ones that mention an event (fire, crash, medical, alarm…) or a place (an address, block,
+  route or station) – and skips routine replies and transcription noise. A quiet hour says "Quiet: N calls in the last
+  hour, all routine". **SCAN ALL** gives the raw newest calls as before. FIRE / POLICE / EMS skip routine chatter too.
+
 ## 1.29.18 — 2026-12-04
 - Reaction buttons: ✔ comes first (it shows as a real check mark even without an emoji font), 👎 is gone, and 👍
   is labelled "like" when no installed font can draw it.

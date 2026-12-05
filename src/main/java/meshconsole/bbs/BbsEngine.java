@@ -300,7 +300,7 @@ public class BbsEngine {
         if (on("AVIATION")) parts.add(detail ? "METAR or any airport code (KBUF), TAF CAT DA WINDS PIREP DELAY PLANES (AV)" : "AV aviation (METAR or any airport code)");
         if (on("HAM")) parts.add(detail ? "SOLAR HF bands ISS SAT passes C callsign" : "SOLAR ISS SAT C call");
         if (on("TRANSIT")) parts.add(detail ? "METRO rail alerts, METRO BUS [route], NEXT station, BUS stopid, ELEV [station], BIKE [station] bikeshare (nearest you if your node shares its position)" : "METRO NEXT station BUS stop ELEV BIKE");
-        if (!store.scannerUrl.isBlank()) parts.add(detail ? "SCAN [area] latest calls (area e.g. ARL ALX), FIRE POLICE EMS [area], INC [area] [hours], SUB SCAN alerts" : "SCAN INC");
+        if (!store.scannerUrl.isBlank()) parts.add(detail ? "SCAN [area] what's happening (area e.g. ARL ALX; SCAN ALL = raw newest), FIRE POLICE EMS [area], INC [area] [hours], SUB SCAN alerts" : "SCAN INC");
         if (ai != null && ai.enabled()) parts.add(detail ? "ASK question – answered by a local AI (short answers)" : "ASK");
         if (on("GAMES")) parts.add(detail ? "WORD daily word game, TRIVIA (A answer) GUESS (G n) ADV" : "WORD TRIVIA GUESS ADV");
         if (on("BUFFALO") && detail) parts.add("GO BILLS GO SABRES 716 SCORE");
@@ -462,8 +462,15 @@ public class BbsEngine {
             case "SCAN", "SCANNER" -> {
                 if (store.scannerUrl.isBlank()) return "No scanner on this board.";
                 final String u = store.scannerUrl;
-                final String want = arg.trim();
-                bg.submit(() -> { for (String msg : BbsScanner.pack("Scanner" + (want.isEmpty() ? "" : " " + want.toUpperCase()) + ", newest first: ", BbsScanner.latest(u, null, 4, want))) send(from, msg); });
+                // 1.29.19: SCAN = what's happening (incidents + notable calls); SCAN ALL = the raw newest calls, as before
+                String a0 = arg.trim();
+                final boolean all = a0.toUpperCase().startsWith("ALL");
+                final String want = all ? a0.substring(3).trim() : a0;
+                final String area = want.isEmpty() ? "" : " " + want.toUpperCase();
+                bg.submit(() -> {
+                    List<String> lines = all ? BbsScanner.latest(u, null, 4, want) : BbsScanner.summary(u, want);
+                    for (String msg : BbsScanner.pack(all ? "Scanner" + area + ", newest first: " : "Scanner" + area + ": ", lines)) send(from, msg);
+                });
                 return null;
             }
             case "FIRE", "POLICE", "EMS", "LAW" -> {
@@ -471,7 +478,7 @@ public class BbsEngine {
                 final String u = store.scannerUrl, f = switch (cmd) { case "FIRE" -> "fire"; case "EMS" -> "ems|medic|ambulance|rescue"; default -> "police|sheriff|law|trooper|pd"; };
                 final String head = cmd.substring(0, 1) + cmd.substring(1).toLowerCase() + ", newest first: ";
                 final String want = arg.trim();
-                bg.submit(() -> { for (String msg : BbsScanner.pack(head, BbsScanner.latest(u, f, 4, want))) send(from, msg); });
+                bg.submit(() -> { for (String msg : BbsScanner.pack(head, BbsScanner.notable(u, f, 4, want))) send(from, msg); });   // 1.29.19: skip routine chatter
                 return null;
             }
             case "INC", "INCIDENTS", "INCIDENT" -> {
