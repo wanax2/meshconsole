@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.29.20 — 2026-12-05
+- **More than one scanner on the BBS.** The Scanner box takes several ScannerDeck addresses separated by commas
+  (e.g. Arlington on arlscan and DC on dcscan); SCAN, FIRE / POLICE / EMS, INC and SUB SCAN alerts merge them, and
+  SCAN DC / SCAN ARL / SCAN ALX pick one area. A scanner that doesn't answer is skipped.
+
 ## 1.29.19 — 2026-12-05
 - **SCAN shows what's happening, not the newest chatter.** It used to send the four newest transcripts, which are
   mostly "copy", "10-4" and "thank you". Now it sends incidents of the last two hours plus the newest *informative*

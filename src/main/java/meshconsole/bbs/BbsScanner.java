@@ -17,6 +17,24 @@ final class BbsScanner {
 
     private static String base(String url) { return url.trim().replaceAll("/+$", ""); }
 
+    /**
+     * 1.29.20: the Scanner box may hold several ScannerDeck addresses separated by commas or spaces (Arlington on
+     * arlscan, DC on dcscan …); their lists are merged. A scanner that doesn't answer is skipped; all failing throws.
+     */
+    static List<Object> fetchAll(String urls, String pathAndQuery, String sortKey) throws java.io.IOException {
+        List<Object> all = new ArrayList<>(); int ok = 0; java.io.IOException last = null;
+        for (String u : urls.trim().split("[,\\s]+")) {
+            if (u.isBlank()) continue;
+            try { Object root = Json.parse(BbsExtras.get(base(u) + pathAndQuery)); if (root instanceof List<?> l) all.addAll(l); ok++; }
+            catch (java.io.IOException e) { last = e; }
+            catch (Exception e) { last = new java.io.IOException(e.getMessage()); }
+        }
+        if (ok == 0) throw last != null ? last : new java.io.IOException("no scanner address");
+        if (sortKey != null) all.sort(Comparator.comparingDouble(o -> o instanceof Map<?, ?> m ? num(m.get(sortKey)) : 0));
+        return all;
+    }
+    private static double num(Object o) { try { return Double.parseDouble(Json.str(o)); } catch (Exception e) { return 0; } }
+
     /** Short label for a system: ARL, ALX, DC, CAY … (shown on each line so people know where a call is from). */
     static String code(String sysLabel) {
         String l = sysLabel.toLowerCase();
@@ -41,8 +59,7 @@ final class BbsScanner {
         List<String> out = new ArrayList<>();
         try {
             long from = System.currentTimeMillis() - 3600_000L;
-            Object root = Json.parse(BbsExtras.get(base(url) + "/api/calls?from=" + from + "&limit=2000"));
-            List<?> calls = root instanceof List<?> l ? l : List.of();
+            List<Object> calls = fetchAll(url, "/api/calls?from=" + from + "&limit=2000", "start");
             String re = filter == null ? null : "(?i).*(" + filter + ").*";
             for (int i = calls.size() - 1; i >= 0 && out.size() < n; i--) {
                 Map<?, ?> c = (Map<?, ?>) calls.get(i);
@@ -92,8 +109,7 @@ final class BbsScanner {
         int seen = 0;
         try {
             long from = System.currentTimeMillis() - 3600_000L;
-            Object root = Json.parse(BbsExtras.get(base(url) + "/api/calls?from=" + from + "&limit=2000"));
-            List<?> calls = root instanceof List<?> l ? l : List.of();
+            List<Object> calls = fetchAll(url, "/api/calls?from=" + from + "&limit=2000", "start");
             String re = filter == null ? null : "(?i).*(" + filter + ").*";
             record C(long t, int sc, String line) { }
             List<C> good = new ArrayList<>();
@@ -137,8 +153,7 @@ final class BbsScanner {
     static List<String> incidents(String url, int hours, int n, String want) {
         List<String> out = new ArrayList<>();
         try {
-            Object root = Json.parse(BbsExtras.get(base(url) + "/api/incidents?hours=" + hours));
-            List<?> list = root instanceof List<?> l ? l : List.of();
+            List<Object> list = fetchAll(url, "/api/incidents?hours=" + hours, "last"); Collections.reverse(list);   // newest first
             for (Object o : list) {
                 if (out.size() >= n) break;
                 Map<?, ?> i = (Map<?, ?>) o;
@@ -156,8 +171,7 @@ final class BbsScanner {
     static List<String> newAlerts(String url, Set<String> sent) {
         List<String> out = new ArrayList<>();
         try {
-            Object root = Json.parse(BbsExtras.get(base(url) + "/api/incidents?hours=1"));
-            List<?> list = root instanceof List<?> l ? l : List.of();
+            List<Object> list = fetchAll(url, "/api/incidents?hours=1", null);
             for (Object o : list) {
                 Map<?, ?> i = (Map<?, ?>) o;
                 String id = Json.str(i.get("id")), type = Json.str(i.get("type"));
