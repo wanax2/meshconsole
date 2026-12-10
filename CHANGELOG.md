@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.22 — 2026-12-10
+- **A reply counts as delivery.** On weak links the radio's delivery confirmation often gets lost on the way back even
+  though the DM arrived, so messages sat at "awaiting delivery" or "no delivery ack – retried" and were resent again and
+  again. Now, when a node DMs you back, your DMs to it from the last 15 minutes that were still waiting (or marked no
+  ack) become "✔ delivered (they replied)" and are not retried. A late "no ack" doesn't flip them back.
+- The fake test radio can lose delivery acks while the other node replies (`-Dfake.acklost=true`).
+
 ## 1.29.21 — 2026-12-10
 - **Traceroutes reach distant nodes.** A traceroute used the radio's hop limit (3 here), so nodes further away never
   got it and nothing came back. It now goes out with enough hops for that node (its last known distance + 1, at most 7);

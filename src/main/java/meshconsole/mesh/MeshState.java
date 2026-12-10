@@ -311,6 +311,26 @@ public class MeshState {
         fire(l -> l.onMessage(m, true));
     }
 
+    /**
+     * 1.29.22: a DM back from a node proves our recent DMs to it got there, even when the radio's delivery
+     * confirmation was lost on the way back (common on weak links). Marks our DMs to it from the last 15 minutes that are
+     * still waiting or marked "no ack" as delivered; a delivered message is never retried.
+     */
+    void markRepliedTo(int node, long now) {
+        List<ChatMessage> changed = new ArrayList<>();
+        synchronized (lock) {
+            for (ChatMessage x : messages) {
+                if (!x.outgoing || x.to != node || x.isBroadcast() || now - x.time > 15 * 60_000L || x.time > now) continue;
+                boolean waiting = x.status == ChatMessage.Status.TRANSMITTED || x.status == ChatMessage.Status.QUEUED
+                        || (x.status == ChatMessage.Status.FAILED && (x.statusDetail.startsWith("no delivery ack") || x.statusDetail.startsWith("MAX_RETRANSMIT")));
+                if (!waiting) continue;
+                x.status = ChatMessage.Status.DELIVERED; x.statusDetail = "delivered (they replied)";
+                changed.add(x);
+            }
+        }
+        for (ChatMessage x : changed) updateMessage(x);
+    }
+
     public void updateMessage(ChatMessage m) {
         fire(l -> l.onMessage(m, false));
     }
@@ -554,6 +574,7 @@ public class MeshState {
                     synchronized (lock) { messages.add(m); }
                     log.append(m);
                     fire(l -> l.onMessage(m, true));
+                    if (!fromMe && p.getTo() == myNodeNum) markRepliedTo(from, m.time);
                 }
                 case POSITION_APP -> {
                     Position pos = Position.parseFrom(d.getPayload());
@@ -729,6 +750,8 @@ public class MeshState {
                 target.ackTime = System.currentTimeMillis();
             }
         } else {
+            // 1.29.22: a message already known to have arrived (they replied) isn't marked failed by a late "no ack"
+            if (target.status == ChatMessage.Status.DELIVERED && target.statusDetail.startsWith("delivered (they replied)")) return;
             target.status = ChatMessage.Status.FAILED;
             target.ackTime = System.currentTimeMillis();
             target.statusDetail = err.name() + (fromMe ? "" : " (from " + nodeName(from) + ")");
