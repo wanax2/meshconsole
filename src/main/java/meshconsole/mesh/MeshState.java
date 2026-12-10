@@ -22,6 +22,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * so the Swing thread can read while the serial thread writes.
  */
 public class MeshState {
+    /** 1.29.21: when each node last answered a traceroute. */
+    public final java.util.Map<Integer, Long> traceAnswered = new java.util.concurrent.ConcurrentHashMap<>();
+
 
     public interface Listener {
         default void onNodesChanged() { }
@@ -838,6 +841,7 @@ public class MeshState {
             csv.append('\n');
             java.nio.file.Files.writeString(meshconsole.DataDir.file("traceroute_log.csv"), csv.toString(), java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         } catch (java.io.IOException ignored) { }
+        traceAnswered.put(p.getFrom(), System.currentTimeMillis());   // 1.29.21: lets the client say when none came
         fire(l -> l.onTraceroute(s));
         final int tracedNode = p.getFrom();
         fire(l -> l.onTracerouteResult(tracedNode, s));

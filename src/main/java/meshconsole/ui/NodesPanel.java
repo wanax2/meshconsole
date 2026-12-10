@@ -207,7 +207,7 @@ class NodesPanel extends JPanel {
                 SwingUtilities.invokeLater(() -> results.append(Fmt.time(System.currentTimeMillis()) + "  " + summary + "\n"));
             }
             @Override public void onLog(String line) {
-                if (line.startsWith("Neighbors of") || line.startsWith("Remote ") || line.startsWith("S&F "))
+                if (line.startsWith("Neighbors of") || line.startsWith("Remote ") || line.startsWith("S&F ") || line.startsWith("Traceroute sent") || line.startsWith("Traceroute to "))
                     SwingUtilities.invokeLater(() -> results.append(Fmt.time(System.currentTimeMillis()) + "  " + line + "\n"));
             }
         });

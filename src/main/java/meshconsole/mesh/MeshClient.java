@@ -402,11 +402,23 @@ public class MeshClient implements MeshSerial.Listener {
                 .setPayload(RouteDiscovery.newBuilder().build().toByteString())
                 .setWantResponse(true)
                 .build();
+        // 1.29.21: a traceroute to a node further away than our hop limit can never arrive, so it goes out with enough
+        // hops to reach it (its last known distance + 1, at most 7). Only this one packet; the radio's setting is unchanged.
+        NodeEntry n = state.node(to);
+        int hops = hopLimit();
+        if (n != null && n.hopsAway >= hops) hops = Math.min(7, n.hopsAway + 1);
         MeshPacket pkt = MeshPacket.newBuilder()
                 .setTo(to).setChannel(0).setId(newPacketId())
-                .setWantAck(true).setHopLimit(hopLimit()).setDecoded(data).build();
+                .setWantAck(true).setHopLimit(hops).setDecoded(data).build();
+        long sent = System.currentTimeMillis();
         s.send(ToRadio.newBuilder().setPacket(pkt).build());
-        state.emitLog("Traceroute request sent to " + state.nodeName(to) + " (can take up to a minute)");
+        state.emitLog("Traceroute sent to " + state.nodeName(to) + (n != null && n.hopsAway > 0 ? " (" + n.hopsAway + " hops away, sent with " + hops + ")" : "") + " – the answer can take up to a minute");
+        retryTimer.schedule(() -> {
+            Long got = state.traceAnswered.get(to);
+            if (got == null || got < sent)
+                state.emitLog("Traceroute to " + state.nodeName(to) + ": no answer after 90 s. It may be out of range, asleep, or its reply got lost on a busy mesh; "
+                        + "the radio also ignores traceroutes sent less than 30 s apart.");
+        }, 90, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     /**

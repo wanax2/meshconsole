@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.29.21 — 2026-12-10
+- **Traceroutes reach distant nodes.** A traceroute used the radio's hop limit (3 here), so nodes further away never
+  got it and nothing came back. It now goes out with enough hops for that node (its last known distance + 1, at most 7);
+  only that one packet – the radio's setting is unchanged.
+- **Traceroutes say what's happening.** The Nodes tab's results box shows "Traceroute sent to … (6 hops away, sent with
+  7)", and after 90 s without an answer, "no answer after 90 s" with the likely reasons (out of range, asleep, reply
+  lost, or two traceroutes less than 30 s apart, which the radio ignores).
+
 ## 1.29.20 — 2026-12-05
 - **More than one scanner on the BBS.** The Scanner box takes several ScannerDeck addresses separated by commas
   (e.g. Arlington on arlscan and DC on dcscan); SCAN, FIRE / POLICE / EMS, INC and SUB SCAN alerts merge them, and

@@ -49,7 +49,7 @@ public class FakeRadio {
                                     out.write(frame(FromRadio.newBuilder().setConfigCompleteId(tr.getWantConfigId()).build()));
                                 } else if (tr.hasPacket()) {
                                     MeshPacket p = tr.getPacket();
-                                    System.out.println("radio got: to=" + Integer.toHexString(p.getTo()) + " port=" + p.getDecoded().getPortnum() + " pki=" + p.getPkiEncrypted() + " text=" + p.getDecoded().getPayload().toStringUtf8());
+                                    System.out.println("radio got: to=" + Integer.toHexString(p.getTo()) + " port=" + p.getDecoded().getPortnum() + " pki=" + p.getPkiEncrypted() + " hop_limit=" + p.getHopLimit() + " text=" + p.getDecoded().getPayload().toStringUtf8());
                                     if (p.getDecoded().getPortnum() == PortNum.POSITION_APP) { Position pp = Position.parseFrom(p.getDecoded().getPayload()); System.out.println("radio got position: " + pp.getLatitudeI() / 1e7 + ", " + pp.getLongitudeI() / 1e7 + " want_response=" + p.getDecoded().getWantResponse()); }
                                     Routing ok = Routing.newBuilder().setErrorReason(Routing.Error.NONE).build();
                                     if (p.getDecoded().getPortnum() == PortNum.ADMIN_APP && p.getTo() == me) {
