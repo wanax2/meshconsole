@@ -59,7 +59,9 @@ final class EmojiFonts {
         for (int i = 0; i < s.length(); ) {
             int cp = s.codePointAt(i); i += Character.charCount(cp);
             boolean mark = cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D || (cp >= 0x1F3FB && cp <= 0x1F3FF) || cp == 0x20E3;
-            if (mark) { if (!lastDropped) out.appendCodePoint(cp); continue; }
+            // 1.29.25: skin tones, variation selectors and joiners are always dropped – fonts like Symbola don't have them,
+            // and one of them left in made the whole cell fall back to a box ("hand + box" on Dec 13). Keycaps stay.
+            if (mark) { if (cp == 0x20E3 && !lastDropped) out.appendCodePoint(cp); continue; }
             if (cp < 0x2000 || (base != null && base.canDisplay(cp)) || (!baseOnly && anyCanShow(cp))) { out.appendCodePoint(cp); lastDropped = false; continue; }
             String w = WORDS.get(new String(Character.toChars(cp)) + "️");
             if (w == null) w = WORDS.get(new String(Character.toChars(cp)));
