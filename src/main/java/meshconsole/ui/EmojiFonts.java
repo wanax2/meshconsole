@@ -48,6 +48,29 @@ final class EmojiFonts {
             Map.entry("😂", "lol"), Map.entry("😮", "wow"), Map.entry("😢", "sad"), Map.entry("🔥", "fire"), Map.entry("👋", "wave"),
             Map.entry("✅", "ok"), Map.entry("❓", "?"));
 
+    /** 1.29.24: text with every emoji that no installed font can draw replaced by its name in brackets ("[thumbs up]"),
+     *  so a missing emoji shows as a word instead of a box. Skin-tone, variation and joiner marks are dropped when the
+     *  emoji itself can't be drawn. With base given, an emoji counts as drawable only if base has it (for text areas,
+     *  which can't switch fonts mid-line). */
+    static String readable(String s, Font base, boolean baseOnly) {
+        if (s == null || s.isEmpty()) return s == null ? "" : s;
+        StringBuilder out = new StringBuilder(s.length());
+        boolean lastDropped = false;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i); i += Character.charCount(cp);
+            boolean mark = cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D || (cp >= 0x1F3FB && cp <= 0x1F3FF) || cp == 0x20E3;
+            if (mark) { if (!lastDropped) out.appendCodePoint(cp); continue; }
+            if (cp < 0x2000 || (base != null && base.canDisplay(cp)) || (!baseOnly && anyCanShow(cp))) { out.appendCodePoint(cp); lastDropped = false; continue; }
+            String w = WORDS.get(new String(Character.toChars(cp)) + "️");
+            if (w == null) w = WORDS.get(new String(Character.toChars(cp)));
+            if (w == null) { String n = Character.getName(cp); w = n == null ? "emoji" : n.toLowerCase().replace(" sign", "").replace("smiling face with ", "").replace("face with ", ""); }
+            out.append('[').append(w).append(']'); lastDropped = true;
+        }
+        return out.toString();
+    }
+
+    private static boolean anyCanShow(int cp) { for (Font f : fonts()) if (f.canDisplay(cp)) return true; return false; }
+
     /** What to print on a button when no font has the emoji. */
     static String word(String emo) { return WORDS.getOrDefault(emo, "emoji"); }
 }

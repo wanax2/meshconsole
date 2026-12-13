@@ -104,6 +104,17 @@ class MessagesPanel extends JPanel {
         table.setRowHeight(20);
         int[] widths = {100, 30, 120, 120, 30, 400, 200, 60, 50, 40, 50};
         for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        // 1.29.24: the message column draws emoji with an emoji font when one is installed, else as a word – never a box
+        table.getColumnModel().getColumn(5).setCellRenderer(new DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foc, int row, int col) {
+                String sv = v == null ? "" : v.toString();
+                String shown = EmojiFonts.readable(sv, t.getFont(), false);
+                Component c = super.getTableCellRendererComponent(t, shown, sel, foc, row, col);
+                if (t.getFont().canDisplayUpTo(shown) != -1) { java.awt.Font ef = EmojiFonts.fontFor(shown, t.getFont().getSize2D()); if (ef != null) c.setFont(ef); }
+                setToolTipText(sv.length() > 60 ? sv : null);
+                return c;
+            }
+        });
         table.getColumnModel().getColumn(6).setCellRenderer(new DefaultTableCellRenderer() {
             @Override public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foc, int row, int col) {
                 Component c = super.getTableCellRendererComponent(t, v, sel, foc, row, col);
@@ -403,7 +414,7 @@ class MessagesPanel extends JPanel {
         for (int guard = 0; guard < 20 && top.replyId != 0; guard++) { ChatMessage parent = null; for (ChatMessage x : all) if (x.packetId == top.replyId) parent = x; if (parent == null) break; top = parent; }
         StringBuilder sb = new StringBuilder();
         appendThread(sb, top, all, 0);
-        thread.setText(sb.toString());
+        thread.setText(EmojiFonts.readable(sb.toString(), thread.getFont(), true));
         thread.setCaretPosition(0);
     }
 
