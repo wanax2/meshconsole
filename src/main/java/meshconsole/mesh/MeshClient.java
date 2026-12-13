@@ -322,6 +322,17 @@ public class MeshClient implements MeshSerial.Listener {
         return lora != null && lora.getHopLimit() > 0 ? lora.getHopLimit() : 3;
     }
 
+    /** 1.29.23: hop limit for a packet to one node. A node further away than the radio's hop limit (e.g. a message that
+     *  reached us after 5 hops when ours is 3) could never get our reply, so that packet goes out with its last known
+     *  distance + 1, at most 7. The radio's own setting is unchanged; broadcasts keep it. */
+    int hopsFor(int to) {
+        int hops = hopLimit();
+        if (to == 0 || to == -1) return hops;
+        NodeEntry n = state.node(to);
+        if (n != null && n.hopsAway >= hops) hops = Math.min(7, n.hopsAway + 1);
+        return hops;
+    }
+
     /** Sends a text message; returns the ChatMessage tracked for ack/nak updates. */
     public ChatMessage sendText(String text, int to, int channel) throws IOException { return sendText(text, to, channel, 0, false); }
 
@@ -376,7 +387,7 @@ public class MeshClient implements MeshSerial.Listener {
                 .setChannel(m.channel)
                 .setId(m.packetId)
                 .setWantAck(true)
-                .setHopLimit(hopLimit())
+                .setHopLimit(m.isBroadcast() ? hopLimit() : hopsFor(m.to))
                 .setDecoded(data);
         if (!m.isBroadcast()) {
             NodeEntry dest = state.node(m.to);
@@ -405,8 +416,7 @@ public class MeshClient implements MeshSerial.Listener {
         // 1.29.21: a traceroute to a node further away than our hop limit can never arrive, so it goes out with enough
         // hops to reach it (its last known distance + 1, at most 7). Only this one packet; the radio's setting is unchanged.
         NodeEntry n = state.node(to);
-        int hops = hopLimit();
-        if (n != null && n.hopsAway >= hops) hops = Math.min(7, n.hopsAway + 1);
+        int hops = hopsFor(to);
         MeshPacket pkt = MeshPacket.newBuilder()
                 .setTo(to).setChannel(0).setId(newPacketId())
                 .setWantAck(true).setHopLimit(hops).setDecoded(data).build();
@@ -435,7 +445,7 @@ public class MeshClient implements MeshSerial.Listener {
         if (me.altitude != 0) pb.setAltitude(me.altitude);
         Data data = Data.newBuilder().setPortnum(PortNum.POSITION_APP).setPayload(pb.build().toByteString()).setWantResponse(true).build();
         MeshPacket pkt = MeshPacket.newBuilder().setTo(to).setChannel(0).setId(newPacketId())
-                .setWantAck(true).setHopLimit(hopLimit()).setDecoded(data).build();
+                .setWantAck(true).setHopLimit(hopsFor(to)).setDecoded(data).build();
         sender.submit(() -> {
             try { s.send(ToRadio.newBuilder().setPacket(pkt).build()); state.emitLog("Position sent to " + state.nodeName(to) + " (and asked for theirs)"); }
             catch (IOException e) { state.emitLog("Position send failed: " + e.getMessage()); }
@@ -457,7 +467,7 @@ public class MeshClient implements MeshSerial.Listener {
                 .build();
         MeshPacket pkt = MeshPacket.newBuilder()
                 .setTo(to).setChannel(0).setId(newPacketId())
-                .setWantAck(true).setHopLimit(hopLimit()).setDecoded(data).build();
+                .setWantAck(true).setHopLimit(hopsFor(to)).setDecoded(data).build();
         s.send(ToRadio.newBuilder().setPacket(pkt).build());
         state.emitLog("Position request sent to " + state.nodeName(to));
     }
@@ -643,7 +653,7 @@ public class MeshClient implements MeshSerial.Listener {
         MeshSerial s = requireSerial();
         MeshPacket pkt = MeshPacket.newBuilder()
                 .setTo(to).setChannel(0).setId(newPacketId())
-                .setWantAck(wantAck).setHopLimit(hopLimit()).setDecoded(data).build();
+                .setWantAck(wantAck).setHopLimit(hopsFor(to)).setDecoded(data).build();
         sender.submit(() -> {
             try { s.send(ToRadio.newBuilder().setPacket(pkt).build()); if (logLine != null) state.emitLog(logLine); }
             catch (IOException e) { if (System.currentTimeMillis() - lastSendFailLog > 10_000) { state.emitLog("Send failed: " + e.getMessage()); lastSendFailLog = System.currentTimeMillis(); } }
@@ -675,7 +685,7 @@ public class MeshClient implements MeshSerial.Listener {
         Data d = Data.newBuilder().setPortnum(PortNum.ADMIN_APP).setPayload(msg.build().toByteString()).setWantResponse(wantResponse).build();
         NodeEntry dest = state.node(node);
         MeshSerial s = requireSerial();
-        MeshPacket.Builder pkt = MeshPacket.newBuilder().setTo(node).setChannel(0).setId(newPacketId()).setWantAck(true).setHopLimit(hopLimit()).setDecoded(d).setPriority(MeshPacket.Priority.RELIABLE);
+        MeshPacket.Builder pkt = MeshPacket.newBuilder().setTo(node).setChannel(0).setId(newPacketId()).setWantAck(true).setHopLimit(hopsFor(node)).setDecoded(d).setPriority(MeshPacket.Priority.RELIABLE);
         if (dest != null && dest.publicKey.length > 0) pkt.setPkiEncrypted(true);
         MeshPacket built = pkt.build();
         sender.submit(() -> { try { s.send(ToRadio.newBuilder().setPacket(built).build()); } catch (IOException e) { state.emitLog("Remote admin send failed: " + e.getMessage()); } });
