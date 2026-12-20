@@ -110,8 +110,9 @@ class MessagesPanel extends JPanel {
                 String sv = v == null ? "" : v.toString();
                 String shown = EmojiFonts.readable(sv, t.getFont(), false);
                 Component c = super.getTableCellRendererComponent(t, shown, sel, foc, row, col);
-                if (t.getFont().canDisplayUpTo(shown) != -1) { java.awt.Font ef = EmojiFonts.fontFor(shown, t.getFont().getSize2D()); if (ef != null) c.setFont(ef); }
-                setToolTipText(sv.length() > 60 ? sv : null);
+                if (EmojiFonts.hasEmoji(shown) || t.getFont().canDisplayUpTo(shown) != -1) { java.awt.Font ef = EmojiFonts.fontFor(shown, t.getFont().getSize2D()); if (ef != null) c.setFont(ef); }
+                String nm = EmojiFonts.names(sv);
+                setToolTipText(sv.length() > 60 ? sv : !nm.isEmpty() ? "Emoji: " + nm : null);
                 return c;
             }
         });

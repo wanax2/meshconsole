@@ -62,13 +62,31 @@ final class EmojiFonts {
             // 1.29.25: skin tones, variation selectors and joiners are always dropped – fonts like Symbola don't have them,
             // and one of them left in made the whole cell fall back to a box ("hand + box" on Dec 13). Keycaps stay.
             if (mark) { if (cp == 0x20E3 && !lastDropped) out.appendCodePoint(cp); continue; }
-            if (cp < 0x2000 || (base != null && base.canDisplay(cp)) || (!baseOnly && anyCanShow(cp))) { out.appendCodePoint(cp); lastDropped = false; continue; }
+            boolean baseHas = base != null && base.canDisplay(cp) && !(isEmoji(cp) && isLogical(base));
+            if (cp < 0x2000 || baseHas || (!baseOnly && anyCanShow(cp))) { out.appendCodePoint(cp); lastDropped = false; continue; }
             String w = WORDS.get(new String(Character.toChars(cp)) + "️");
             if (w == null) w = WORDS.get(new String(Character.toChars(cp)));
             if (w == null) { String n = Character.getName(cp); w = n == null ? "emoji" : n.toLowerCase().replace(" sign", "").replace("smiling face with ", "").replace("face with ", ""); }
+            if (w.equals(new String(Character.toChars(cp)))) { out.appendCodePoint(cp); lastDropped = false; continue; }   // e.g. ✔ stays ✔
             out.append('[').append(w).append(']'); lastDropped = true;
         }
         return out.toString();
+    }
+
+    /** 1.29.26: Java's logical fonts (Dialog, SansSerif …) claim every emoji on Linux through the colour emoji font and
+     *  then draw a box with a digit in it (the "5" and "6" boxes on Dec 19–20). Their answer is ignored for emoji. */
+    static boolean isLogical(Font f) {
+        String fam = f.getFamily();
+        return fam.equals("Dialog") || fam.equals("DialogInput") || fam.equals("SansSerif") || fam.equals("Serif") || fam.equals("Monospaced")
+                || f.getName().equals("Dialog") || f.getName().equals("SansSerif");
+    }
+    static boolean isEmoji(int cp) { return cp >= 0x1F000 || (cp >= 0x2600 && cp <= 0x27BF) || (cp >= 0x2B00 && cp <= 0x2BFF) || (cp >= 0x2190 && cp <= 0x21FF && cp != 0x21A9); }
+    static boolean hasEmoji(String s) { return s != null && s.codePoints().anyMatch(EmojiFonts::isEmoji); }
+    /** Names of the emoji in s, for a tooltip ("thumbs up sign"). */
+    static String names(String s) {
+        StringBuilder b = new StringBuilder();
+        s.codePoints().filter(EmojiFonts::isEmoji).forEach(cp -> { String n = Character.getName(cp); if (n != null) b.append(b.length() > 0 ? ", " : "").append(n.toLowerCase()); });
+        return b.toString();
     }
 
     private static boolean anyCanShow(int cp) { for (Font f : fonts()) if (f.canDisplay(cp)) return true; return false; }
